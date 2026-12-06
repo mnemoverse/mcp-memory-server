@@ -31,7 +31,7 @@
     },
     {
       "title": "Releases and registry metadata",
-      "purpose": "How a release keeps package.json, server.json, manifest.json, glama.json, context7.json and gemini-extension.json in step (scripts/check-release-sync.mjs, scripts/generate-tools-manifest.mjs), and where CHANGELOG.md records user-visible changes."
+      "purpose": "How release metadata is produced and checked: server.json, manifest.json, docs/configs and docs/snippets are generated from src/configs/source.json by scripts/generate-configs.mjs; tools.json is generated from the built server by scripts/generate-tools-manifest.mjs; scripts/check-release-sync.mjs compares npm, the official MCP Registry, the GitHub release and the follow-up consumers in scripts/consumers.json with the version in package.json; scripts/check-forms.mjs checks the packaged forms in other repositories listed in scripts/forms.json; glama.json and context7.json are registry listing files; CHANGELOG.md records user-visible changes."
     },
     {
       "title": "Contributing",
