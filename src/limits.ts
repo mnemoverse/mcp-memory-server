@@ -4,7 +4,7 @@
  * still matches the contract.
  *
  * Source: https://core.mnemoverse.com/openapi.json
- * Core API version: 1.0.0
+ * Core API version: 1.1.0
  *
  * ADR-025 (mnemoverse-core): the engine sets a field's limits; this package
  * reads them. A limit the package invents drifts the moment the engine moves,
@@ -88,5 +88,5 @@ export const CORE_LIMITS = {
 /** The contract this file was generated from, for the freshness check. */
 export const CORE_CONTRACT = {
   url: "https://core.mnemoverse.com/openapi.json",
-  apiVersion: "1.0.0",
+  apiVersion: "1.1.0",
 } as const;
