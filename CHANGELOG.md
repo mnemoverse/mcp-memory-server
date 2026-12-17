@@ -56,6 +56,10 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+## [0.18.2] — 2026-12-17
+
+A patch: what two answers say. No tool, parameter, annotation or schema change.
+
 ### Fixed
 
 - **A daily-limit 429 says when the limit comes back.** The memory service
