@@ -25,6 +25,15 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { startMemoryServer, type Harness } from "./harness.js";
+import { CORE_LIMITS } from "../src/limits.js";
+
+/**
+ * The cap on `structuredContent.share_message`: the longest room name the
+ * contract allows, plus 1,000 characters for the rest of the text core builds
+ * (src/tools.ts, `INVITE_TEXT_CAP`). Stated here as the rule and not imported,
+ * so a cap that stops following the contract fails the tests that use it.
+ */
+const SHARE_MESSAGE_CAP = CORE_LIMITS.roomName.maxLength + 1_000;
 
 let mcp: Harness;
 
@@ -569,15 +578,149 @@ describe("caps: structuredText truncates the free-text fields", () => {
     expect(sc.name).toHaveLength(200);
   });
 
-  it("a 1000-character share_message is capped at 800 in the data", async () => {
-    const longMessage = "m".repeat(1000);
+  it("a share_message longer than its cap is cut to the cap in the data, as other fields are, and whole in the text", async () => {
+    const longMessage = "m".repeat(SHARE_MESSAGE_CAP + 500);
     mcp.on(INVITE, { share_message: longMessage });
 
     const result = await mcp.call("memory_invite_to_room", { room_id: "room_abc" });
 
     expect(result.isError).toBeFalsy();
     const sc = result.structuredContent as { share_message: string };
-    expect(sc.share_message).toHaveLength(800);
+    expect(sc.share_message).toBe("m".repeat(SHARE_MESSAGE_CAP));
+    expect(result.text).toContain(longMessage);
+  });
+
+  it("a share_message of exactly the cap is not cut", async () => {
+    const atCap = "m".repeat(SHARE_MESSAGE_CAP);
+    mcp.on(INVITE, { share_message: atCap });
+
+    const result = await mcp.call("memory_invite_to_room", { room_id: "room_abc" });
+
+    const sc = result.structuredContent as { share_message: string };
+    expect(sc.share_message).toBe(atCap);
+  });
+
+  it("the cut counts characters, not UTF-16 units: no half of a pair is left at the end", async () => {
+    mcp.on(INVITE, { share_message: "😀".repeat(SHARE_MESSAGE_CAP + 10) });
+
+    const result = await mcp.call("memory_invite_to_room", { room_id: "room_abc" });
+
+    const sc = result.structuredContent as { share_message: string };
+    expect(sc.share_message).toBe("😀".repeat(SHARE_MESSAGE_CAP));
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+/**
+ * The invitation text as core builds it (mnemoverse-core
+ * src/mnemo/api/routes.py, `create_room_invite`, read 2026-12-17 at 8b7c875):
+ * six lines around the room name. Everything but the name is bounded: the
+ * code is "mnvr_" plus 32 URL-safe characters and appears twice, the access
+ * wording is the longer of two, and the deadline is Python's `isoformat()` of
+ * an instant with microseconds. That longest form is 543 characters without
+ * the name.
+ *
+ * It was one line when the structured copy got a cap of 800, set by hand.
+ * With a room name of the 200 characters the contract allows it is 743, which
+ * that cap held with 57 characters to spare.
+ */
+const INVITE_CODE = "mnvr_" + "Ab3_dE-9".repeat(4);
+const coreShareMessage = (
+  name: string,
+  access = "read and add notes",
+  deadline = "Join by 2026-12-24T19:27:48.123456+00:00. This deadline limits joining, not membership duration.",
+): string =>
+  `Join our shared room "${name}".\n` +
+  `Tell your AI connected to Mnemoverse: "Join room with code ${INVITE_CODE}"\n` +
+  `Not connected yet? Sign in or create an account and accept: https://console.mnemoverse.com/join/${INVITE_CODE}\n` +
+  `New members can ${access}, including existing room notes. ` +
+  "Existing members keep their permissions. Personal memories outside this room are not shared.\n" +
+  `${deadline}\n` +
+  "Keep this invitation private.";
+
+describe("the invitation text arrives whole in both channels", () => {
+  const longestName = "Research notes ".repeat(20).slice(0, CORE_LIMITS.roomName.maxLength - 1) + "!";
+
+  it("the fixture is core's text at its longest: six lines, 543 characters and the name", () => {
+    expect(longestName).toHaveLength(CORE_LIMITS.roomName.maxLength);
+    expect(coreShareMessage("").length).toBe(543);
+    expect(coreShareMessage(longestName).split("\n")).toHaveLength(6);
+    expect(coreShareMessage(longestName).length).toBe(543 + CORE_LIMITS.roomName.maxLength);
+  });
+
+  it("a room name of the longest length the contract allows: nothing is cut, in the text or in the data", async () => {
+    const message = coreShareMessage(longestName);
+    mcp.on(INVITE, {
+      code: INVITE_CODE,
+      room_address: "xroom:room_abc",
+      scope: "read_write",
+      expires_at: "2026-12-24T19:27:48.123456+00:00",
+      join_url: `https://console.mnemoverse.com/join/${INVITE_CODE}`,
+      share_message: message,
+    });
+
+    const result = await mcp.call("memory_invite_to_room", { room_id: "room_abc" });
+
+    expect(result.isError).toBeFalsy();
+    // The text is what the owner forwards: core's six lines, as sent.
+    expect(result.text).toBe(
+      `Invite ready. Forward this message to the person you're inviting:\n\n${message}`,
+    );
+    // The data is the same text on one line (see the next test), to its
+    // last sentence.
+    const sc = result.structuredContent as { share_message: string };
+    expect(sc.share_message).toBe(message.split("\n").join(" "));
+    expect(sc.share_message).toHaveLength(message.length);
+    expect(sc.share_message.endsWith("Keep this invitation private.")).toBe(true);
+    expect(sc.share_message).toContain(`"${longestName}"`);
+  });
+
+  it("the data is one line by rule: every line break becomes one space, and nothing else changes", async () => {
+    // structuredText (src/names.ts) does this to every free-text field the
+    // service returns into structuredContent; the text keeps the breaks.
+    const message = coreShareMessage("Team");
+    mcp.on(INVITE, { share_message: message });
+
+    const result = await mcp.call("memory_invite_to_room", { room_id: "room_abc" });
+
+    const sc = result.structuredContent as { share_message: string };
+    expect(sc.share_message).not.toContain("\n");
+    expect(sc.share_message).toBe(message.split("\n").join(" "));
+    expect(result.text.split("\n")).toHaveLength(2 + 6);
+  });
+
+  it.each([
+    ["read only, no deadline", "read notes", "This invitation has no joining deadline."],
+    ["read and write, a deadline without microseconds", "read and add notes", "Join by 2026-12-24T19:27:48+00:00. This deadline limits joining, not membership duration."],
+  ])("the shorter forms core sends arrive whole too: %s", async (_label, access, deadline) => {
+    const message = coreShareMessage(longestName, access, deadline);
+    mcp.on(INVITE, { share_message: message });
+
+    const result = await mcp.call("memory_invite_to_room", { room_id: "room_abc" });
+
+    const sc = result.structuredContent as { share_message: string };
+    expect(sc.share_message).toBe(message.split("\n").join(" "));
+  });
+
+  it("a room name longer than the contract allows is cut in the data only, and the code and the link stay whole in their own fields", async () => {
+    // Core's console route for creating a room states no name length; only
+    // the tenant route and the console's own form hold it to 200.
+    const message = coreShareMessage("n".repeat(2_000));
+    mcp.on(INVITE, {
+      code: INVITE_CODE,
+      join_url: `https://console.mnemoverse.com/join/${INVITE_CODE}`,
+      share_message: message,
+    });
+
+    const result = await mcp.call("memory_invite_to_room", { room_id: "room_abc" });
+
+    expect(result.isError).toBeFalsy();
+    const sc = result.structuredContent as { share_message: string; code: string; join_url: string };
+    expect(sc.share_message).toHaveLength(SHARE_MESSAGE_CAP);
+    expect(sc.code).toBe(INVITE_CODE);
+    expect(sc.join_url).toBe(`https://console.mnemoverse.com/join/${INVITE_CODE}`);
+    expect(result.text).toContain(message);
   });
 });
 
