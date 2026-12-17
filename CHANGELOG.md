@@ -56,6 +56,53 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A daily-limit 429 says when the limit comes back.** The memory service
+  refuses a request over the daily limit with a 429 that carries the reset
+  time: `details.reset_at` in the body, and the headers `Retry-After` and
+  `X-DailyLimit-Reset` (core #815). This package read none of the three and
+  gave that refusal the sentence it gives a stored-memory limit, "Waiting
+  will NOT clear this one … Do not retry", which is untrue of a limit that
+  comes back at 00:00 UTC. It now has its own answer: "Mnemoverse: this
+  account has used up its daily limit (429): 1000 of 1000. The limit comes
+  back at 00:00 UTC, in about 5 h 30 min. Retrying before then will not help,
+  so do not retry until it is back. To continue now, the user can upgrade the
+  plan at https://console.mnemoverse.com/dashboard/usage. Tell the user both:
+  when the limit comes back, and that an upgrade is the way to continue
+  sooner." The counts are printed when the service sent both. The wait is
+  rounded up to the minute and comes from `details.reset_at`, else
+  `X-DailyLimit-Reset`, else `Retry-After`; when `Retry-After` is present and
+  differs from the first two by more than two minutes, it is the one printed,
+  because it does not depend on this machine's clock. A reset time that is
+  past, more than a day away or unreadable gives the answer without a wait
+  ("The limit comes back at 00:00 UTC."), never a negative or an absurd one.
+  The raw body still follows the answer.
+- **A 429 is the daily limit only when it carries a reset time**
+  (`details.reset_at` or `X-DailyLimit-Reset`), never because it says
+  `retryable: false`. The answer for a 429 that no wait clears, the
+  stored-memory limit or a subscription that blocks writes, therefore no
+  longer names the daily limit among its causes: "… the account is at its
+  stored-memory limit, or its subscription is blocking writes …". The
+  per-minute answer is unchanged. Known: a daily-limit 429 from a memory
+  service that sends no reset time (one that predates core #815) gets that
+  stored-memory answer; the service's own message, which names the daily
+  limit, is quoted under it as before.
+
+### Added
+
+- **The reset time is a field of the error, for a server built on
+  `/shared`.** `ApiFailure` takes `dailyLimitReset` (the `X-DailyLimit-Reset`
+  header, next to `retryAfter`) and `receivedAt` (when the response arrived,
+  in epoch milliseconds; left out, it is the moment the error is
+  constructed). `ApiError` keeps both, so re-rendering it under another
+  `wording` states the same wait, and `ApiError.envelope` gains `resetAt`
+  (`details.reset_at` as a UTC ISO 8601 instant; `null` when the body carried
+  one that could not be read), `dailyLimit` and `dailyUsed`. All of them are
+  optional: a consumer that passes neither new field still gets the
+  daily-limit answer from the body. `docs/shared.md` has a new section, "The
+  three 429 answers".
+
 ## [0.18.1] — 2026-11-13
 
 A patch: a dependency floor, no tool, schema or behaviour change.

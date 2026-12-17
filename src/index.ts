@@ -276,9 +276,15 @@ async function apiFetch<T = unknown>(
       body: text,
       method,
       path,
-      // Only the rate-limit middleware sets it, and only on the 429 that
-      // waiting actually clears — so its PRESENCE is evidence, not decoration.
+      // Two of the engine's 429s send `Retry-After`: the per-minute limiter
+      // (seconds until its window clears) and, since core #815, the
+      // daily limit (seconds until the next 00:00 UTC). So its presence does
+      // not say which one this is; `retryable` and the reset time do.
       retryAfter: res.headers.get("retry-after"),
+      // Only the daily limit sends this one: Unix seconds of the moment it
+      // comes back. The body says the same in `details.reset_at`; the header
+      // is what src/errors.ts reads when the body does not.
+      dailyLimitReset: res.headers.get("x-dailylimit-reset"),
     });
   }
 

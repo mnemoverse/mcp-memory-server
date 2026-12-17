@@ -89,11 +89,13 @@ export type Route = RouteReply | ((req: StubbedRequest) => RouteReply | Promise<
  * A non-2xx response — what `apiFetch` turns into an {@link ApiError}, whose
  * message is the agent-facing explanation in src/errors.ts.
  *
- * `headers` exists because one of those explanations reads a header rather than
- * the body: the engine's per-minute rate limiter is the only 429 that sends
- * `Retry-After`, and "wait 30 seconds" versus "waiting will not help" is the
- * whole difference between the two 429 messages. A stub that could not set a
- * header could only ever exercise the vaguer branch.
+ * `headers` exists because two of those explanations read a header as well as
+ * the body. The engine's per-minute rate limiter sends `Retry-After`, the
+ * seconds until its window clears ("wait 30 seconds"). Its daily limit sends
+ * `Retry-After` too, the seconds until the next 00:00 UTC, together with
+ * `X-DailyLimit-Reset`, that moment in Unix seconds ("comes back at 00:00
+ * UTC, in about 5 h 30 min"). A stub that could not set a header could only
+ * ever exercise the vaguer branches.
  */
 export function httpError(
   status: number,

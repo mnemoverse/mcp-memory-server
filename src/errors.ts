@@ -44,12 +44,16 @@
  *        nothing at all, a path the deployment does not serve. A DOMAIN never
  *        404s: an empty domain reads as empty, so "your domain is missing" is
  *        the wrong guess and is named as wrong below.
- *   429  THREE different causes with opposite advice. rate_limit.py returns
- *        `retryable: true` with a `Retry-After` header (waiting works);
- *        usage.py (daily quota) and subscription_guard.py (atom limit, payment
- *        past due) return `retryable: false` (waiting does NOT work — the
- *        account needs an upgrade or a new day). A blanket "wait and retry"
- *        would be wrong for two of the three.
+ *   429  THREE different causes, each with its own advice. rate_limit.py
+ *        returns `retryable: true` with a `Retry-After` header (waiting
+ *        about a minute works). usage.py (the daily limit) returns
+ *        `retryable: false` with `details.reset_at`, `Retry-After` and
+ *        `X-DailyLimit-Reset` (since core #815, 2026-11-18): it comes back
+ *        at the next 00:00 UTC and not before, so the answer names that
+ *        moment. subscription_guard.py (stored-memory limit, a suspended
+ *        subscription) returns `retryable: false` with no reset time: no
+ *        wait clears it. A blanket "wait and retry" would be wrong for two
+ *        of the three, and a blanket "waiting will not help" for one.
  *   5xx  auth.py returns 503 `retryable: true` when its DB pool is gone. Ours,
  *        not theirs.
  *
@@ -70,6 +74,7 @@
  */
 
 import { structuredText } from "./names.js";
+import { parseAsUtc } from "./time.js";
 
 /** Where the raw detail stops. A gateway can answer with a megabyte of HTML,
  *  and an error message is not a place to spend a model's context — but the
@@ -87,8 +92,21 @@ const MAX_BODY_CHARS = 800;
 export const KEYS_URL = "https://console.mnemoverse.com/dashboard/keys";
 
 /** The console page that shows quota and upgrades — where a 429 that waiting
- *  cannot fix is resolved. Same URL the engine puts in its own 429 bodies. */
+ *  cannot fix is resolved, and where a daily limit is lifted before it comes
+ *  back by itself. Same URL the engine puts in its own 429 bodies. */
 const USAGE_URL = "https://console.mnemoverse.com/dashboard/usage";
+
+/** A daily limit comes back within a day of being reached. A wait outside
+ *  (0, one day] is therefore not a wait for it: a clock that disagrees with
+ *  the engine's, or a value that is not the engine's at all. */
+const DAY_SECONDS = 86_400;
+
+/** How far a wait measured against THIS machine's clock may differ from the
+ *  engine's own count of it (`Retry-After`) before the clock is taken to be
+ *  the one that is wrong. Two minutes covers a slow request and ordinary
+ *  drift; a virtual machine whose clock stopped while its host slept is off
+ *  by hours. */
+const CLOCK_TOLERANCE_SECONDS = 120;
 
 /** The base URL a user is sent back to when theirs is aimed somewhere wrong.
  *  Mirrors `DEFAULT_API_URL` in src/index.ts and is duplicated on purpose: this
@@ -167,6 +185,16 @@ export interface ApiFailure {
   path: string;
   /** `Retry-After` header when the response carried one. */
   retryAfter?: string | null;
+  /** `X-DailyLimit-Reset` header when the response carried one: Unix seconds
+   *  of the moment the daily limit comes back. The engine sends it only on
+   *  the daily-limit 429, next to `details.reset_at` in the body; it is read
+   *  when the body does not carry that field. */
+  dailyLimitReset?: string | null;
+  /** When the response arrived, in epoch milliseconds. Optional: absent (or
+   *  not a finite number) means now. Only the daily-limit 429 reads it, to
+   *  say how long it is until the limit comes back. {@link ApiError} keeps
+   *  it, so re-rendering the same failure later states the same wait. */
+  receivedAt?: number;
 }
 
 /**
@@ -210,6 +238,48 @@ export interface ErrorEnvelope {
   /** `details.superseded_by` on the same 409 (the target is already replaced
    *  by this atom), UUID-validated for the same reason. */
   supersededBy?: string;
+  /**
+   * `details.reset_at` on the daily-limit 429 (core usage.py): the moment the
+   * daily limit comes back, the next 00:00 UTC. A string is that moment as a
+   * UTC ISO 8601 instant (`2026-12-18T00:00:00.000Z`), written by this
+   * module's serializer and never the body's own text. `null` means the body
+   * carried a `reset_at` this client could not read as an instant: still the
+   * daily limit, with no time to quote. Absent when the body carried none,
+   * which is every other 429.
+   */
+  resetAt?: string | null;
+  /** `details.daily_limit` on the same 429: what the plan allows in a day.
+   *  Present only when it is a whole number of zero or more. */
+  dailyLimit?: number;
+  /** `details.daily_used` on the same 429: what the account has used in the
+   *  day. Present only when it is a whole number of zero or more. */
+  dailyUsed?: number;
+}
+
+/** An ISO 8601 date and time, with or without an offset, and nothing else.
+ *  `$` without the `m` flag is the end of the string, so a value that goes
+ *  on after a newline does not match. */
+const ISO_INSTANT_RE =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})?$/;
+
+/**
+ * `details.reset_at`, as {@link ErrorEnvelope.resetAt} documents it.
+ *
+ * The body is whoever answered, so the value is never passed on as sent:
+ * only a string that is a timestamp and nothing else is read, and what is
+ * returned is the serializer's string. An offset-less value is UTC, as
+ * everywhere else in this package (src/time.ts); core writes `+00:00`.
+ */
+function readResetAt(raw: unknown): string | null | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "string" || !ISO_INSTANT_RE.test(raw)) return null;
+  const ms = parseAsUtc(raw);
+  return ms === null ? null : new Date(ms).toISOString();
+}
+
+/** A count the engine sent as a whole number of zero or more; nothing else. */
+function wholeCount(raw: unknown): number | undefined {
+  return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0 ? raw : undefined;
 }
 
 /**
@@ -267,7 +337,8 @@ function validatedKeysUrl(raw: unknown): string | undefined {
  * 404-vs-404 test in this repo pins the nested form, so both are real.
  *
  * `details` (plural, a sibling of `code`/`message`/`retryable`) is read here
- * too, for `reason` and `keys_url`. Anything else inside
+ * too, for `reason` and `keys_url`, the two supersede ids, and the daily
+ * limit's `reset_at`, `daily_limit` and `daily_used`. Anything else inside
  * it is ignored silently: this parser reads a fixed, named set of fields and
  * has no way to tell a future field the engine adds from noise, so silence is
  * the only honest answer for either one.
@@ -304,6 +375,18 @@ export function parseErrorEnvelope(body: string): ErrorEnvelope {
         const keysUrl = validatedKeysUrl(details?.keys_url);
         return keysUrl !== undefined ? { keysUrl } : {};
       })(),
+      ...(() => {
+        const resetAt = readResetAt(details?.reset_at);
+        return resetAt !== undefined ? { resetAt } : {};
+      })(),
+      ...(() => {
+        const dailyLimit = wholeCount(details?.daily_limit);
+        return dailyLimit !== undefined ? { dailyLimit } : {};
+      })(),
+      ...(() => {
+        const dailyUsed = wholeCount(details?.daily_used);
+        return dailyUsed !== undefined ? { dailyUsed } : {};
+      })(),
     };
   };
   const top = pick(parsed);
@@ -317,6 +400,16 @@ export function parseErrorEnvelope(body: string): ErrorEnvelope {
   return detail.code !== undefined || detail.retryable !== undefined
     ? detail
     : { ...detail, ...top };
+}
+
+/** The moment a failure is explained against: `receivedAt` when the caller
+ *  stated one that is a finite number, and now otherwise. `receivedAt`
+ *  crosses a package boundary, so a value that is not a moment degrades to
+ *  the clock instead of turning a wait into `NaN`. */
+function failureMoment(f: ApiFailure): number {
+  return typeof f.receivedAt === "number" && Number.isFinite(f.receivedAt)
+    ? f.receivedAt
+    : Date.now();
 }
 
 /** `Retry-After` as whole seconds, when it is a plain number. The HTTP-date
@@ -782,16 +875,118 @@ function explain404(f: ApiFailure, env: ErrorEnvelope): string {
   );
 }
 
-/** 429: three causes, opposite advice. The envelope's `retryable` is the
- *  discriminator, because it is the only thing the engine states outright. */
-function explain429(f: ApiFailure, env: ErrorEnvelope, wording: ResolvedWording): string {
+/** `X-DailyLimit-Reset` as epoch milliseconds, when it is Unix seconds: ten
+ *  digits, which is every moment from 2001 to 2286. A sign, a fraction,
+ *  milliseconds or prose is refused, for the reason {@link retryAfterSeconds}
+ *  refuses its own: no time is honest, a misread one is not. */
+function unixSecondsToMs(header: string | null | undefined): number | undefined {
+  if (typeof header !== "string") return undefined;
+  const s = header.trim();
+  return /^\d{10}$/.test(s) ? Number(s) * 1000 : undefined;
+}
+
+/**
+ * Is this 429 the daily limit?
+ *
+ * Only the reset time says so: `details.reset_at` in the body (a string, or
+ * `null` when it was sent and could not be read) or the `X-DailyLimit-Reset`
+ * header. `retryable: false` alone does not: the subscription guard sends the
+ * same flag for a refusal no day will lift.
+ */
+function isDailyLimit(f: ApiFailure, env: ErrorEnvelope): boolean {
+  return (
+    env.resetAt !== undefined ||
+    (typeof f.dailyLimitReset === "string" && f.dailyLimitReset.trim() !== "")
+  );
+}
+
+/** "in about 5 h 30 min": a wait in whole minutes, rounded UP, so that the
+ *  moment named is never earlier than the limit actually comes back. */
+function waitPhrase(seconds: number): string {
+  if (seconds < 60) return "in less than a minute";
+  const minutes = Math.ceil(seconds / 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `in about ${m} min`;
+  return m === 0 ? `in about ${h} h` : `in about ${h} h ${m} min`;
+}
+
+/**
+ * The daily limit: when it comes back, how long that is, and what to do now.
+ *
+ * WHEN is the engine's own statement: the time of day of `details.reset_at`,
+ * else of `X-DailyLimit-Reset`, in UTC. With neither readable it is the
+ * engine's rule, the 00:00 UTC that ends the quota day (core usage.py,
+ * `quota_reset_at`).
+ *
+ * HOW LONG has three sources, in this order: `details.reset_at` minus the
+ * moment of the failure, `X-DailyLimit-Reset` minus that moment, then
+ * `Retry-After`, which the engine sends on this 429 as the seconds until the
+ * reset. A wait is stated only when it lies within (0, one day]: a reset
+ * time already past, or further off than a daily limit can be, yields the
+ * sentence WITHOUT a wait, never a negative or an absurd one.
+ *
+ * The first two depend on this machine's clock and the third does not. So
+ * when `Retry-After` is usable and the clock's answer differs from it by more
+ * than {@link CLOCK_TOLERANCE_SECONDS}, the engine's count is the one
+ * printed: the wrong clock is ours.
+ *
+ * WHAT TO DO NOW is to upgrade the plan. Nothing here suggests deleting
+ * anything: the daily limit counts the day's reads, writes and feedback
+ * calls (core `usage_daily`), so there is nothing stored to free.
+ */
+function explainDailyLimit(f: ApiFailure, env: ErrorEnvelope, now: number): string {
+  const instants = [
+    typeof env.resetAt === "string" ? Date.parse(env.resetAt) : undefined,
+    unixSecondsToMs(f.dailyLimitReset),
+  ].filter((ms): ms is number => ms !== undefined && Number.isFinite(ms));
+  const usable = (seconds: number | undefined): number | undefined =>
+    seconds !== undefined && seconds > 0 && seconds <= DAY_SECONDS ? seconds : undefined;
+  const byClock = instants
+    .map((ms) => usable(Math.ceil((ms - now) / 1000)))
+    .find((seconds) => seconds !== undefined);
+  const counted = usable(retryAfterSeconds(f.retryAfter));
+  const wait =
+    byClock === undefined ||
+    (counted !== undefined && Math.abs(byClock - counted) > CLOCK_TOLERANCE_SECONDS)
+      ? counted
+      : byClock;
+  const first = instants[0];
+  const at = first === undefined ? "00:00" : new Date(first).toISOString().slice(11, 16);
+  const counts =
+    env.dailyUsed !== undefined && env.dailyLimit !== undefined && env.dailyLimit > 0
+      ? `: ${env.dailyUsed} of ${env.dailyLimit}`
+      : "";
+  return (
+    `Mnemoverse: this account has used up its daily limit (429)${counts}. ` +
+    `The limit comes back at ${at} UTC${wait === undefined ? "" : `, ${waitPhrase(wait)}`}. ` +
+    "Retrying before then will not help, so do not retry until it is back. To " +
+    `continue now, the user can upgrade the plan at ${USAGE_URL}. Tell the user ` +
+    "both: when the limit comes back, and that an upgrade is the way to " +
+    "continue sooner."
+  );
+}
+
+/** 429: three causes, three answers. The envelope's `retryable` separates
+ *  the per-minute limiter from the rest, because it is the only thing the
+ *  engine states outright; the reset time separates the daily limit from a
+ *  refusal that no wait clears (see {@link isDailyLimit}). `retryable: true`
+ *  is read first: the engine keeps `false` on the daily refusal on purpose
+ *  (retrying within the same day cannot work), so `true` is the per-minute
+ *  limiter whatever else the body carries. */
+function explain429(
+  f: ApiFailure,
+  env: ErrorEnvelope,
+  wording: ResolvedWording,
+  now: number,
+): string {
   const secs = retryAfterSeconds(f.retryAfter);
   const wait = secs === undefined ? "about a minute" : `${secs} seconds`;
   if (env.retryable === true) {
     // The one 429 sentence that names the credential holder (Sigma, review
     // round 2 on the wording slice): "this key" for an API-key caller, "this
-    // account" for an OAuth user who holds no key. The other two branches
-    // speak about the account and the plan already.
+    // account" for an OAuth user who holds no key. The other branches speak
+    // about the account and the plan already.
     const holder = wording.auth === "oauth" ? "this account" : "this key";
     return (
       "Mnemoverse: rate-limited (429). This is the per-minute request limit and " +
@@ -801,12 +996,13 @@ function explain429(f: ApiFailure, env: ErrorEnvelope, wording: ResolvedWording)
       `stop and tell the user ${holder} is hitting its rate limit.`
     );
   }
+  if (isDailyLimit(f, env)) return explainDailyLimit(f, env, now);
   if (env.retryable === false) {
     return (
       "Mnemoverse: refused for quota, not for speed (429). Waiting will NOT " +
-      "clear this one — the account is at its daily limit, at its stored-memory " +
-      "limit, or its subscription is blocking writes. Do not retry. Tell the " +
-      `user what the detail below says and point them at ${USAGE_URL}.`
+      "clear this one — the account is at its stored-memory limit, or its " +
+      "subscription is blocking writes. Do not retry. Tell the user what the " +
+      `detail below says and point them at ${USAGE_URL}.`
     );
   }
   return (
@@ -827,10 +1023,15 @@ function explain429(f: ApiFailure, env: ErrorEnvelope, wording: ResolvedWording)
  * `wording` (STEP4-2/3, owner 2026-09-24) is optional and, absent, resolves
  * to exactly today's behaviour: every call site before this release passes
  * none, so every existing pin stays byte-identical.
+ *
+ * One answer reads a clock: the daily-limit 429 says how long it is until
+ * the limit comes back. The clock is `f.receivedAt` when the caller states
+ * it, and the present moment otherwise.
  */
 export function explainApiFailure(f: ApiFailure, wording?: Wording): string {
   const resolved = resolveWording(wording);
   const env = parseErrorEnvelope(f.body);
+  const now = failureMoment(f);
   let guidance: string;
 
   // A refused `supersedes` write (core: routes._supersede_http_error and
@@ -848,7 +1049,7 @@ export function explainApiFailure(f: ApiFailure, wording?: Wording): string {
   } else if (f.status === 404) {
     guidance = explain404(f, env);
   } else if (f.status === 429) {
-    guidance = explain429(f, env, resolved);
+    guidance = explain429(f, env, resolved, now);
   } else if (f.status === 400 || f.status === 422) {
     guidance =
       "Mnemoverse: the engine rejected the CONTENTS of this request " +
@@ -1258,17 +1459,30 @@ export class ApiError extends Error {
   /** The `Retry-After` header as it arrived, when the response carried one.
    *  Kept so {@link withWording} re-renders a 429 with its retry sentence. */
   readonly retryAfter: string | null | undefined;
+  /** The `X-DailyLimit-Reset` header as it arrived, when the response
+   *  carried one: Unix seconds of the moment the daily limit comes back. The
+   *  same moment from the body is `envelope.resetAt`. Kept for the same
+   *  reason as {@link retryAfter}. */
+  readonly dailyLimitReset: string | null | undefined;
+  /** The moment this failure is explained against, in epoch milliseconds:
+   *  `ApiFailure.receivedAt` when it was stated, else the moment this error
+   *  was constructed. Kept so {@link withWording}, which runs later, states
+   *  the same wait for a daily limit as the message it replaces. */
+  readonly receivedAt: number;
 
   /** `wording` (STEP4-2/3): optional, and absent (every call site before this
    *  release) reproduces today's message exactly: see {@link explainApiFailure}. */
   constructor(f: ApiFailure, wording?: Wording) {
-    super(explainApiFailure(f, wording));
+    const receivedAt = failureMoment(f);
+    super(explainApiFailure({ ...f, receivedAt }, wording));
     this.name = "ApiError";
     this.status = f.status;
     this.body = f.body;
     this.method = f.method;
     this.path = f.path;
     this.retryAfter = f.retryAfter;
+    this.dailyLimitReset = f.dailyLimitReset;
+    this.receivedAt = receivedAt;
     this.envelope = parseErrorEnvelope(f.body);
   }
 
@@ -1276,14 +1490,23 @@ export class ApiError extends Error {
    * The same failure, explained under `wording`: a new instance of this
    * class whose message is what the constructor would have produced with
    * that `wording`, every field and {@link isBare404} unchanged. The message
-   * is a pure function of the failure and the wording, so re-rendering an
-   * instance under the wording it was built with gives the same text back.
+   * is a pure function of the failure and the wording (the moment of the
+   * failure is one of its fields, {@link receivedAt}, not a fresh reading of
+   * the clock), so re-rendering an instance under the wording it was built
+   * with gives the same text back.
    * This is how `MemoryToolDeps.wording` reaches an error the consumer's
    * `apiFetch` built without it: see {@link rewordFailure}.
    */
   withWording(wording: Wording | undefined): ApiError {
-    const f: ApiFailure = { status: this.status, body: this.body, method: this.method, path: this.path };
+    const f: ApiFailure = {
+      status: this.status,
+      body: this.body,
+      method: this.method,
+      path: this.path,
+      receivedAt: this.receivedAt,
+    };
     if (this.retryAfter !== undefined) f.retryAfter = this.retryAfter;
+    if (this.dailyLimitReset !== undefined) f.dailyLimitReset = this.dailyLimitReset;
     return new ApiError(f, wording);
   }
 
