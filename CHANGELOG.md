@@ -56,6 +56,36 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+Minor: one optional parameter is added. No tool, no existing parameter and no
+annotation is removed, renamed or retyped; a call that does not pass it sends
+the same request as before.
+
+### Added
+
+- **`memory_list_recent` takes `time_basis`: `"event"` (default) or
+  `"added"`.** The feed orders and bounds entries by when the remembered thing
+  happened (`occurred_at` when the write gave one, otherwise `created_at`), so
+  "what did we save since Friday?" missed a note saved yesterday about a
+  meeting in May. With `"added"` the ordering, `since`, `until` and the cursor
+  read `created_at`, when the entry was saved. It is forwarded only when
+  passed, on every sub-request of a page, so a cursor travels with the basis
+  it was issued under (the memory service refuses a cursor sent with the other
+  one). It needs mnemoverse-core#991 deployed: until then the service ignores
+  the field and answers by event time.
+
+### Fixed
+
+- **`since` and `until` say which time they bound.** On `memory_read` they
+  said "created at/after" and "created at/before", and on
+  `memory_list_recent` "created at/after", but the memory service bounds a
+  memory by `occurred_at` when the write gave one, otherwise `created_at`. The
+  descriptions now say so; `memory_read`'s also says the bounds apply to the
+  matches after the search, so fewer than `top_k` can come back. The
+  `memory_list_recent` description says when to pass `time_basis: "added"`,
+  and its `items` output field no longer says "creation time descending".
+  Same wording in `llms.txt`, `llms-install.md` and the README
+  (mnemoverse-mcp-remote#108).
+
 ## [0.18.2] — 2026-12-17
 
 A patch: what two answers say. No tool, parameter, annotation or schema change.

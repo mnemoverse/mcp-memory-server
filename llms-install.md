@@ -113,7 +113,7 @@ Eleven tools in this local package. The hosted endpoint has [host-specific tool 
 |---|---|
 | `memory_write` | Store a memory: an insight, a preference, a lesson learned |
 | `memory_read` | Search memories by natural language query, with optional recency ordering, time bounds and author exclusion |
-| `memory_list_recent` | List the newest memories first, no query; `since` and `until` bounds plus cursor paging |
+| `memory_list_recent` | List the newest memories first, no query; `since` and `until` bounds (by when it happened, or with `time_basis: "added"` by when it was saved) plus cursor paging |
 | `memory_feedback` | Rate recalled memories as helpful or not; the rating changes the order of the next recall |
 | `memory_stats` | Count of stored memories and the list of domains |
 | `memory_create_room` | Create a shared memory room; its address is used as `domain` on write and read |

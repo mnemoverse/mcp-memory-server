@@ -56,6 +56,7 @@ export interface RecentArgs {
   exclude_author?: string;
   limit?: number;
   cursor?: string;
+  time_basis?: "event" | "added";
 }
 
 export interface WriteArgs {
@@ -134,7 +135,11 @@ export function readRequestBody(a: ReadArgs): Record<string, unknown> {
   };
 }
 
-/** memory_list_recent. */
+/** memory_list_recent. `time_basis` is sent only when the caller passed one,
+ * so every body for a caller that never passes it stays byte-identical, and a
+ * core that predates the field (core#991) receives exactly what it did before.
+ * The same value goes with every sub-request of a page, cursor included: a
+ * cursor continues only the basis it was issued under. */
 export function recentRequestBody(a: RecentArgs): Record<string, unknown> {
   return {
     domain: searchedScope(a.domain),
@@ -143,6 +148,7 @@ export function recentRequestBody(a: RecentArgs): Record<string, unknown> {
     exclude_author: a.exclude_author || undefined,
     limit: a.limit || 20,
     cursor: a.cursor || undefined,
+    ...(a.time_basis ? { time_basis: a.time_basis } : {}),
   };
 }
 

@@ -1123,14 +1123,22 @@ export function registerMemoryTools(
           .max(40)
           .optional()
           .describe(
-            "Only memories created at/after this ISO-8601 instant (naive = " +
-              "UTC) — e.g. your last-seen watermark in a shared room.",
+            "Only memories whose time is at/after this ISO-8601 instant " +
+              "(inclusive; naive = UTC). A memory's time is when the " +
+              "remembered thing happened, as the write stated it " +
+              "(occurred_at), otherwise when it was saved (created_at). " +
+              "Applied to the matches after the search, so fewer than top_k " +
+              "can come back; for a complete time window use " +
+              "memory_list_recent.",
           ),
         until: z
           .string()
           .max(40)
           .optional()
-          .describe("Only memories created at/before this ISO-8601 instant."),
+          .describe(
+            "Only memories whose time is at/before this ISO-8601 instant " +
+              "(inclusive; naive = UTC) — the same time `since` reads.",
+          ),
         exclude_author: z
           .string()
           .max(200)
@@ -1497,7 +1505,7 @@ export function registerMemoryTools(
     "memory_list_recent",
     {
       description:
-        "List the NEWEST memories first — no search query needed. Semantic search answers 'what do I know about X'; this answers 'what happened lately': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. Pass `since` (your last-seen time) to get only what's new, and page through older entries with the returned cursor. Complete by construction WITHIN ONE SCOPE — nothing is skipped there, unlike a semantic search. A page is also bounded by SIZE, so a page of long entries comes back shorter than `limit` and hands you a cursor for the rest — nothing is dropped, and following the cursor is how you get it. To catch up on a shared room you MUST pass its address as `domain`: rooms are separate stores and an unscoped call never covers them, though it names the ones you have (`rooms_not_searched`).",
+        "List the NEWEST memories first — no search query needed. Semantic search answers 'what do I know about X'; this answers 'what happened lately': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. Pass `since` (your last-seen time) to get only what's new, and page through older entries with the returned cursor. By default entries are ordered and bounded by when the remembered thing happened; to ask what was saved or added to memory since a time, pass time_basis: 'added'. Complete by construction WITHIN ONE SCOPE — nothing is skipped there, unlike a semantic search. A page is also bounded by SIZE, so a page of long entries comes back shorter than `limit` and hands you a cursor for the rest — nothing is dropped, and following the cursor is how you get it. To catch up on a shared room you MUST pass its address as `domain`: rooms are separate stores and an unscoped call never covers them, though it names the ones you have (`rooms_not_searched`).",
       inputSchema: {
         domain: z
           .string()
@@ -1509,13 +1517,19 @@ export function registerMemoryTools(
           .string()
           .optional()
           .describe(
-            "Only entries created at/after this ISO-8601 instant (naive = UTC) — your novelty watermark.",
+            "Only entries at/after this ISO-8601 instant (inclusive; naive = UTC), on the time `time_basis` names: by default when the remembered thing happened (occurred_at when the write gave one, otherwise created_at); with time_basis 'added', when the entry was saved (created_at). For a novelty watermark ('what is new since I last looked?') pass time_basis 'added': under the default, an entry saved now about an earlier date falls before the watermark.",
           ),
         until: z
           .string()
           .optional()
           .describe(
-            "Only entries created at/before this ISO-8601 instant (inclusive). Pair with `since` to read a closed window — 'what happened on Monday' — instead of paging back from now.",
+            "Only entries at/before this ISO-8601 instant (inclusive; naive = UTC), on the same time as `since`. Pair with `since` to read a closed window — 'what happened on Monday' by default, 'what was saved on Monday' with time_basis 'added' — instead of paging back from now.",
+          ),
+        time_basis: z
+          .enum(["event", "added"])
+          .optional()
+          .describe(
+            "Which time orders the feed and which time `since`, `until` and `cursor` read. 'event' (default): when the remembered thing happened — occurred_at when the write gave one, otherwise created_at; use it for 'what happened since X'. 'added': when the entry was saved to memory (created_at), whatever date it is about; use it for 'what was saved or added to memory since X' — a note saved yesterday about a meeting in May is in yesterday's window only with 'added'. A cursor continues only the time_basis it was returned under: pass the same time_basis with it.",
           ),
         exclude_author: z
           .string()
@@ -1538,7 +1552,7 @@ export function registerMemoryTools(
           .max(CORE_LIMITS.recentCursor.maxLength)
           .optional()
           .describe(
-            "Opaque cursor from a previous page's 'More older entries exist' line — continues the listing without skips or duplicates.",
+            "Opaque cursor from a previous page's 'More older entries exist' line — continues the listing without skips or duplicates. Pass the same `time_basis` as the call that returned it; the service refuses a cursor with the other one.",
           ),
       },
       // Item shape is MEMORY_ITEM_OUTPUT, shared with memory_read's
@@ -1551,7 +1565,9 @@ export function registerMemoryTools(
       outputSchema: {
         items: z
           .array(z.object(MEMORY_ITEM_OUTPUT))
-          .describe("Entries newest-first (creation time descending)."),
+          .describe(
+            "Entries newest-first, by the time `time_basis` names (default: occurred_at when set, otherwise created_at).",
+          ),
         // Optional, unlike the connector's required field (decision OD-12,
         // 2026-09-23): the key is ABSENT when the service sent a continuation
         // token this client will not pass on (CN-032 shape gate, the same one
@@ -1573,7 +1589,7 @@ export function registerMemoryTools(
         openWorldHint: false,
       },
     },
-    async ({ domain, since, until, exclude_author, limit, cursor }) => {
+    async ({ domain, since, until, exclude_author, limit, cursor, time_basis }) => {
       // ONE value for the request and for every decision about it — see the note
       // at the top of memory_read.
       const searched = searchedScope(domain);
@@ -1611,6 +1627,10 @@ export function registerMemoryTools(
                 exclude_author,
                 limit: ask,
                 cursor: position,
+                // Every sub-request of the page carries the caller's basis:
+                // the server's cursor continues only the basis it was issued
+                // under, so dropping it after the first request would be a 400.
+                time_basis,
               }),
             ),
           });

@@ -151,6 +151,21 @@ describe("recentRequestBody matches 0.8.0 for every domain shape", () => {
     expect(recentRequestBody({ limit: 100 }).limit).toBe(100);
     expect(wire(recentRequestBody({}))).toBe('{"limit":20}');
   });
+
+  it("sends time_basis only when the caller passed one (core#991)", () => {
+    // Omitted: the body is byte-identical to the one before the parameter
+    // existed, so a core without #991 sees exactly what it saw before.
+    expect(recentRequestBody({})).not.toHaveProperty("time_basis");
+    expect(wire(recentRequestBody({ since: "2026-12-11" }))).toBe(
+      '{"since":"2026-12-11","limit":20}',
+    );
+    expect(recentRequestBody({ time_basis: "added" }).time_basis).toBe("added");
+    expect(recentRequestBody({ time_basis: "event" }).time_basis).toBe("event");
+    // The cursor travels with its basis, unchanged.
+    expect(
+      wire(recentRequestBody({ time_basis: "added", cursor: "abc_DEF-1" })),
+    ).toBe('{"limit":20,"cursor":"abc_DEF-1","time_basis":"added"}');
+  });
 });
 
 describe("writeRequestBody matches 0.8.0 for every domain shape", () => {

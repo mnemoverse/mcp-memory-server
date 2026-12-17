@@ -65,6 +65,7 @@ const SENTINEL: Record<string, unknown> = {
   cursor: "sentinel-cursor",
   supersedes: ["7c9e6679-7425-40de-944b-e07fc1f90ae7"],
   include_history: true,
+  time_basis: "added",
 };
 
 /** The parameter names a model is shown — from the wire, not from the source. */
@@ -171,6 +172,7 @@ describe("memory_list_recent", () => {
       "exclude_author",
       "limit",
       "since",
+      "time_basis",
       "until",
     ]);
   });
