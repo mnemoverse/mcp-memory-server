@@ -56,6 +56,26 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`memory_invite_to_room`: the invitation text in `structuredContent` is no
+  longer 57 characters from being cut.** The memory service's invitation text
+  is now six lines: 543 characters and the room name, so 743 with a room name
+  of the 200 characters the contract allows. The text result carried all of
+  it; `structuredContent.share_message` was cut at 800, a number set by hand
+  when the text was one short line. The cap is now derived: the longest room
+  name the contract allows (`src/limits.ts`, 200 today) plus 1,000 characters
+  for the rest of the text, 1,200 in all, and it moves with the contract's
+  name limit. A text longer than that is still cut in `structuredContent`,
+  on a character boundary, and still whole in the text result; `code` and
+  `join_url` are fields of their own and are not affected. Unchanged, and now
+  stated: `structuredContent.share_message` is the text on ONE line, every
+  line break replaced by a space, as for every free-text field the service
+  returns into `structuredContent`; the text result keeps the line breaks.
+  **Differs from the hosted connector:** the copy of this tool that the
+  connector keeps for when it does not register this package's tools still
+  cuts the text at 800.
+
 ## [0.18.1] — 2026-11-13
 
 A patch: a dependency floor, no tool, schema or behaviour change.

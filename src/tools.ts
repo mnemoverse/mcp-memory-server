@@ -2712,6 +2712,25 @@ export function registerMemoryTools(
 
   // --- Tool: memory_invite_to_room ---
 
+  // The cap on the structured copy of the invitation text, derived instead of
+  // set by hand. Core builds that text as a fixed template around the room
+  // name (mnemoverse-core src/mnemo/api/routes.py, create_room_invite): six
+  // lines, 543 characters without the name at the longest of each variable
+  // part (the read_write wording, a deadline with microseconds, the
+  // 37-character code twice; measured 2026-12-17). The cap used to be one
+  // number, 800, chosen when the text was a single short line; the template
+  // grew, and with a room name of the 200 characters the contract allows the
+  // text came to 743, 57 short of being cut. So the two parts are stated
+  // apart: the longest room name the contract allows, read from src/limits.ts
+  // so that it moves with the contract, plus a budget of 1,000 characters for
+  // everything else, nearly twice what the template needs today. The budget
+  // is a number of this package's: core's OpenAPI document states no length
+  // for `share_message`, so src/limits.ts, which is generated from that
+  // document, has nothing to read it from.
+  const INVITE_TEXT_TEMPLATE_BUDGET = 1_000;
+  const INVITE_TEXT_CAP =
+    CORE_LIMITS.roomName.maxLength + INVITE_TEXT_TEMPLATE_BUDGET;
+
   server.registerTool(
     "memory_invite_to_room",
     {
@@ -2816,7 +2835,16 @@ export function registerMemoryTools(
       // "(no message returned)" sentence, as before) and the reply is
       // isError: true, since there is no honest
       // structuredContent.share_message to pair it with.
-      const shareMessageStructured = structuredText(rawMessage, 800);
+      //
+      // The structured copy is ONE LINE, on purpose: structuredText turns
+      // every line break into a space, as it does for every free-text field
+      // the service returns into structuredContent (CN-032: text the service
+      // chose must not carry newlines or control characters into the data,
+      // where they can read as instructions; the hosted connector collapses
+      // this same field the same way). The text above keeps core's line
+      // breaks, and the code and the link are fields of their own. The cap
+      // is INVITE_TEXT_CAP, explained where it is defined.
+      const shareMessageStructured = structuredText(rawMessage, INVITE_TEXT_CAP);
       if (shareMessageStructured === undefined) {
         return {
           content: [{ type: "text" as const, text }],
