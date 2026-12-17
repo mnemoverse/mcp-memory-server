@@ -128,9 +128,15 @@ type ApiFetch = <T = unknown>(path: string, options?: RequestInit) => Promise<T>
   probe request (`AbortSignal.timeout(...)`); an `apiFetch` that ignores
   the signal turns a bounded probe into an unbounded one.
 - A non-2xx response must reject with `ApiError`, constructed from an
-  `ApiFailure`: `{ status, body, method, path, retryAfter? }`. `body` is
-  the response body verbatim and unparsed; the raw wire body is preserved
-  because the agent-facing message quotes it back (see `rawDetail` below).
+  `ApiFailure`: `{ status, body, method, path, retryAfter?,
+  dailyLimitReset?, receivedAt? }`. `body` is the response body verbatim
+  and unparsed; the raw wire body is preserved because the agent-facing
+  message quotes it back (see `rawDetail` below). `retryAfter` and
+  `dailyLimitReset` are the response's `Retry-After` and
+  `X-DailyLimit-Reset` headers as they arrived (`null` when absent); pass
+  both, see "The three 429 answers" below. `receivedAt` is the moment the
+  response arrived, in epoch milliseconds; leave it out and `ApiError` uses
+  the moment it is constructed.
 - A request that never got an HTTP answer at all (DNS, connectivity, a
   timeout, a refused redirect) must reject with `NetworkError`, constructed
   from `(method, path, cause)`.
@@ -147,6 +153,51 @@ so `apiFetch` must throw exactly these classes and not, say, a plain
 checks `e instanceof ApiError && e.isBare404` to degrade gracefully when the
 feed endpoint is not yet deployed, and that check only fires for the real
 class.
+
+### The three 429 answers
+
+The API answers 429 for three reasons, and `ApiError` words each one
+differently:
+
+- **The per-minute request limit** (`retryable: true`). "Wait N seconds,
+  then make AT MOST ONE more attempt", with N from `Retry-After`, or "about
+  a minute" without it.
+- **The daily limit.** It comes back at the next 00:00 UTC and not before.
+  The answer says so, with the counts when the body carries them, the wait
+  rounded up to the minute, and the plan upgrade as the way to continue
+  sooner:
+
+  > Mnemoverse: this account has used up its daily limit (429): 1000 of
+  > 1000. The limit comes back at 00:00 UTC, in about 5 h 30 min. Retrying
+  > before then will not help, so do not retry until it is back. To continue
+  > now, the user can upgrade the plan at
+  > https://console.mnemoverse.com/dashboard/usage. Tell the user both: when
+  > the limit comes back, and that an upgrade is the way to continue sooner.
+
+  A 429 is the daily limit when its body carries `details.reset_at` or the
+  response carries `X-DailyLimit-Reset`, and `retryable` is not `true`.
+  `retryable: false` alone is not enough, and neither is a `reset_at` of
+  `null` or a blank header: both count as not sent. The wait is `details.reset_at`
+  minus `receivedAt`, else `X-DailyLimit-Reset` minus `receivedAt`, else
+  `Retry-After`. When `Retry-After` is present and differs from the first
+  two by more than two minutes, `Retry-After` is the one printed: it is the
+  API's own count and does not depend on this machine's clock. A wait that
+  is not within (0, 24 h] is left out, and the sentence then ends at
+  "00:00 UTC." The time of day printed is the one the reset time states, in
+  UTC; "00:00" when no reset time could be read.
+- **A limit that no wait clears** (`retryable: false` and no reset time):
+  the stored-memory limit, or a subscription that blocks writes. "Waiting
+  will NOT clear this one … Do not retry", with the same console URL.
+
+A 429 whose body says none of this gets a fourth answer that admits it
+("the body does not say whether waiting helps").
+
+The reset time is also a field: `error.envelope.resetAt` is
+`details.reset_at` as a UTC ISO 8601 instant (`null` when the body carried
+one that could not be read, absent when it carried none),
+`error.envelope.dailyLimit` and `error.envelope.dailyUsed` are the two
+counts, and `error.dailyLimitReset` is the header, next to
+`error.retryAfter`.
 
 ## `wording`: how this registration speaks
 
@@ -248,11 +299,12 @@ module cannot tell who refused the request either way.
 
 **429, per-minute limit.** One noun changes: the closing sentence "stop
 and tell the user this key is hitting its rate limit" says "this account"
-under oauth. **429, daily quota and unknown.** Identical under both modes:
-neither sentence ever named `MNEMOVERSE_API_KEY`, an environment variable,
-an MCP config file, the keys console or a key; "wait for the retry window"
-and "check the account's plan" (the quota branch already points at the
-usage console) already read correctly for an OAuth user.
+under oauth. **429, the daily limit, a limit no wait clears, and unknown.**
+Identical under both modes: none of the three sentences ever named
+`MNEMOVERSE_API_KEY`, an environment variable, an MCP config file, the keys
+console or a key. They speak of the account and its plan, and point at the
+usage console, which reads correctly for an OAuth user. The sentences
+themselves are in "The three 429 answers" above.
 
 `auth` has no effect on 404, 409, 422/400, 5xx, or the network- and
 unreadable-body-failure explanations. Several of those sentences mention a
