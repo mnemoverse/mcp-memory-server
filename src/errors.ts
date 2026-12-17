@@ -273,6 +273,11 @@ const ISO_INSTANT_RE =
 function readResetAt(raw: unknown): string | null | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (typeof raw !== "string" || !ISO_INSTANT_RE.test(raw)) return null;
+  // `Date.parse` rolls a day the month does not have into the next month
+  // (April 31 reads as May 1). Such a value names no moment.
+  const day = raw.slice(0, 10);
+  const midnight = Date.parse(`${day}T00:00:00Z`);
+  if (Number.isNaN(midnight) || new Date(midnight).toISOString().slice(0, 10) !== day) return null;
   const ms = parseAsUtc(raw);
   return ms === null ? null : new Date(ms).toISOString();
 }
@@ -942,17 +947,18 @@ function explainDailyLimit(f: ApiFailure, env: ErrorEnvelope, now: number): stri
   ].filter((ms): ms is number => ms !== undefined && Number.isFinite(ms));
   const usable = (seconds: number | undefined): number | undefined =>
     seconds !== undefined && seconds > 0 && seconds <= DAY_SECONDS ? seconds : undefined;
-  const byClock = instants
-    .map((ms) => usable(Math.ceil((ms - now) / 1000)))
-    .find((seconds) => seconds !== undefined);
+  // The instant the wait is measured to is the one whose time is printed, so
+  // the sentence never pairs the time of one source with the wait of another.
+  const ahead = instants.find((ms) => usable(Math.ceil((ms - now) / 1000)) !== undefined);
+  const byClock = ahead === undefined ? undefined : Math.ceil((ahead - now) / 1000);
   const counted = usable(retryAfterSeconds(f.retryAfter));
   const wait =
     byClock === undefined ||
     (counted !== undefined && Math.abs(byClock - counted) > CLOCK_TOLERANCE_SECONDS)
       ? counted
       : byClock;
-  const first = instants[0];
-  const at = first === undefined ? "00:00" : new Date(first).toISOString().slice(11, 16);
+  const reset = ahead ?? instants[0];
+  const at = reset === undefined ? "00:00" : new Date(reset).toISOString().slice(11, 16);
   const counts =
     env.dailyUsed !== undefined && env.dailyLimit !== undefined && env.dailyLimit > 0
       ? `: ${env.dailyUsed} of ${env.dailyLimit}`
@@ -1474,7 +1480,15 @@ export class ApiError extends Error {
    *  release) reproduces today's message exactly: see {@link explainApiFailure}. */
   constructor(f: ApiFailure, wording?: Wording) {
     const receivedAt = failureMoment(f);
-    super(explainApiFailure({ ...f, receivedAt }, wording));
+    // Field by field, not a spread: a caller may pass an object whose fields
+    // are getters on its prototype, and a spread copies none of those.
+    const { status, body, method, path, retryAfter, dailyLimitReset } = f;
+    super(
+      explainApiFailure(
+        { status, body, method, path, retryAfter, dailyLimitReset, receivedAt },
+        wording,
+      ),
+    );
     this.name = "ApiError";
     this.status = f.status;
     this.body = f.body;

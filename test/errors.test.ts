@@ -997,6 +997,36 @@ describe("a daily-limit 429 says when the limit comes back", () => {
     expect(guidance(text)).toBe(FULL);
   });
 
+  it.each(["2026-04-31T00:00:00Z", "2026-02-29T00:00:00+00:00", "2026-13-01T00:00:00Z"])(
+    "a reset_at on a day that does not exist (%s) names no moment",
+    (resetAt) => {
+      expect(parseErrorEnvelope(dailyBody({ reset_at: resetAt })).resetAt).toBeNull();
+    },
+  );
+
+  it("the time of day and the wait come from the same source", () => {
+    // reset_at is already past at 18:30; the header names the next midnight.
+    const text = explainApiFailure(
+      dailyFailure({
+        body: dailyBody({ reset_at: "2026-12-17T12:00:00+00:00" }),
+        dailyLimitReset: RESET_UNIX,
+      }),
+    );
+    expect(text).toContain("The limit comes back at 00:00 UTC, in about 5 h 30 min.");
+    expect(text).not.toContain("12:00 UTC");
+  });
+
+  it("ApiError reads a failure whose fields are prototype getters", () => {
+    class Failure {
+      get status() { return 429; }
+      get body() { return dailyBody(); }
+      get method() { return "POST"; }
+      get path() { return "/memory/write"; }
+      get receivedAt() { return NOW_MS; }
+    }
+    expect(new ApiError(new Failure()).message).toContain("in about 5 h 30 min");
+  });
+
   it("a refusal built just after midnight: reset_at is already past, and the engine's Retry-After of 1 is the wait", () => {
     // core: `retry_after = max(1, ceil(reset - now))`, for a counter read
     // before the midnight that the refusal was built after.

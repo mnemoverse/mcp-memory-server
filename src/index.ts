@@ -227,6 +227,7 @@ async function apiFetch<T = unknown>(
     throw new Error(BASE_URL_REFUSAL.toolCall);
   }
   let res: Response;
+  let receivedAt: number;
   try {
     res = await fetch(`${API_URL}${path}`, {
       ...options,
@@ -246,6 +247,9 @@ async function apiFetch<T = unknown>(
         ...((options.headers as Record<string, string>) || {}),
       },
     });
+    // When the headers arrived, not when the body finished: the wait for a
+    // daily limit is counted from here.
+    receivedAt = Date.now();
   } catch (cause) {
     // `TypeError: fetch failed` is what a model used to read here, which is as
     // uninstructive as the raw 401 body this change is about. Every existing
@@ -285,6 +289,7 @@ async function apiFetch<T = unknown>(
       // comes back. The body says the same in `details.reset_at`; the header
       // is what src/errors.ts reads when the body does not.
       dailyLimitReset: res.headers.get("x-dailylimit-reset"),
+      receivedAt,
     });
   }
 

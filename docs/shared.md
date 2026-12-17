@@ -176,7 +176,8 @@ differently:
 
   A 429 is the daily limit when its body carries `details.reset_at` or the
   response carries `X-DailyLimit-Reset`, and `retryable` is not `true`.
-  `retryable: false` alone is not enough. The wait is `details.reset_at`
+  `retryable: false` alone is not enough, and neither is a `reset_at` of
+  `null` or a blank header: both count as not sent. The wait is `details.reset_at`
   minus `receivedAt`, else `X-DailyLimit-Reset` minus `receivedAt`, else
   `Retry-After`. When `Retry-After` is present and differs from the first
   two by more than two minutes, `Retry-After` is the one printed: it is the
