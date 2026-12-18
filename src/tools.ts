@@ -18,7 +18,9 @@ import {
   CURSOR_RE,
   formatDateTag,
   formatReadItem,
+  conceptLiteral,
   formatRecentPage,
+  RECENT_CONCEPT_LITERAL_MAX,
   rawAuthorName,
   safeInline,
   structuredItem,
@@ -588,12 +590,14 @@ const ROOMS_NOT_SEARCHED_OUTPUT = z
 function capTail(
   roomNote: string,
   names: readonly (string | null | undefined)[],
+  extraLegend = false,
 ): number {
   const legendPending =
     !roomNote.includes(DOMAIN_ESCAPE_LEGEND) &&
-    names.some(
+    (extraLegend ||
+      names.some(
       (n) => exactLiteral(n, MAX_DOMAIN_TAG_LITERAL)?.escaped === true,
-    );
+      ));
   return roomNote.length + (legendPending ? DOMAIN_ESCAPE_LEGEND.length : 0);
 }
 
@@ -1544,13 +1548,17 @@ export function registerMemoryTools(
           ),
         concept: z
           .string()
-          .max(RECENT_CONCEPT_MAX_CHARS)
+          // CODE-POINT length, as memory_graph's seeds: `.max()` counts UTF-16
+          // units, and core's bound counts characters (Copilot, PR #272).
+          .refine((v) => [...v].length <= RECENT_CONCEPT_MAX_CHARS, {
+            message: `must be at most ${RECENT_CONCEPT_MAX_CHARS} characters`,
+          })
           .refine((v) => v.trim().length > 0, {
             message: "concept must not be empty or whitespace-only",
           })
           .optional()
           .describe(
-            "Only entries that carry this concept, matched exactly against the concepts shown on each entry: pass one the way an entry shows it ('Deploy' does not match 'deploy'). Combines with domain, since, until and time_basis. A cursor does not carry it: send the same concept with each page's cursor. Omit it for the unfiltered feed.",
+            "Only entries that carry this concept (at most 200 characters), matched exactly against the concepts shown on each entry: pass one the way an entry shows it ('Deploy' does not match 'deploy'). Combines with domain, since, until and time_basis. A cursor does not carry it: send the same concept with each page's cursor. Omit it for the unfiltered feed.",
           ),
         exclude_author: z
           .string()
@@ -1887,8 +1895,11 @@ export function registerMemoryTools(
             // A cursor is a position and the concept did not move with it.
             (cursor
               ? `Nothing further in ${where} past this cursor` +
-                ` that carries the concept ${JSON.stringify(concept)}.`
-              : `No entries in ${where} carry the concept ${JSON.stringify(concept)}` +
+                ` that carries the concept ${conceptLiteral(concept)}.` +
+                (since || until || exclude_author
+                  ? ` The given time/author filters still bounded this page.`
+                  : ``)
+              : `No entries in ${where} carry the concept ${conceptLiteral(concept)}` +
                 (since || until || exclude_author
                   ? ` within the given time/author filters`
                   : ``) +
@@ -1915,9 +1926,13 @@ export function registerMemoryTools(
         // spent; the others are absence claims over the whole scope), so
         // there is no cursor value the text could be said to agree with.
         return structured(
-          withDomainEscapeLegend(
-            head + futureSinceNote(since, Date.now()) + scopeNote,
-            searched,
+          withEscapeLegendAt(
+            RECENT_CONCEPT_LITERAL_MAX,
+            withDomainEscapeLegend(
+              head + futureSinceNote(since, Date.now()) + scopeNote,
+              searched,
+            ),
+            concept,
           ),
           {
             items: [],
@@ -1954,18 +1969,30 @@ export function registerMemoryTools(
         //
         // Author names are candidates too, not just domains: same reasoning
         // as memory_read's call site above (I66-1..I66-3, issue #66).
+        // The concept is named in the cursor line, printed by its own cap
+        // (it can be longer than a domain), so its legend is a second call;
+        // the legend is added once, whichever call needs it first.
         withEscapeLegendAt(
-          MAX_DOMAIN_TAG_LITERAL,
-          capResult(
-            formatRecentPage(items, acceptedCursor, time_basis, concept) +
-              (stoppedEarly ? LIST_PAGE_EARLY_STOP_NOTE : ""),
-            // Still true, and now only reachable when ONE entry is larger
-            // than the whole budget: the case `limit` cannot fix and the
-            // global cap has to.
-            "Lower `limit` or add a `domain` for smaller pages.",
-            capTail(roomNote, legendNames),
-          ) + roomNote,
-          ...legendNames,
+          RECENT_CONCEPT_LITERAL_MAX,
+          withEscapeLegendAt(
+            MAX_DOMAIN_TAG_LITERAL,
+            capResult(
+              formatRecentPage(items, acceptedCursor, time_basis, concept) +
+                (stoppedEarly ? LIST_PAGE_EARLY_STOP_NOTE : ""),
+              // Still true, and now only reachable when ONE entry is larger
+              // than the whole budget: the case `limit` cannot fix and the
+              // global cap has to.
+              "Lower `limit` or add a `domain` for smaller pages.",
+              capTail(
+                roomNote,
+                legendNames,
+                concept !== undefined &&
+                  exactLiteral(concept, RECENT_CONCEPT_LITERAL_MAX)?.escaped === true,
+              ),
+            ) + roomNote,
+            ...legendNames,
+          ),
+          concept,
         ),
         {
           items: items.map(structuredItem),

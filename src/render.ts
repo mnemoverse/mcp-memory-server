@@ -420,6 +420,17 @@ export const CURSOR_RE = /^[A-Za-z0-9_=-]{1,512}$/;
 // `timeBasis` is the basis the page was listed under. A cursor continues only
 // that basis (core#991 answers the other one with a 400), so under "added" the
 // hint names it; under the default the bare cursor already continues correctly.
+/** The longest literal a concept core accepts (200 characters) can print as:
+ * every character escaped as a surrogate pair (`\\uXXXX\\uXXXX`), plus the
+ * quotes. A cap no accepted concept reaches, so it is always named. */
+export const RECENT_CONCEPT_LITERAL_MAX = 200 * 12 + 2;
+
+/** A concept named inside a sentence, printed exactly (src/names.ts): one line,
+ * invisible and bidi characters escaped, so the caller can send it back. */
+export function conceptLiteral(concept: string): string {
+  return exactLiteral(concept, RECENT_CONCEPT_LITERAL_MAX)?.literal ?? "the concept you passed";
+}
+
 export function formatRecentPage(
   items: RecentItem[],
   nextCursor?: unknown,
@@ -453,7 +464,7 @@ export function formatRecentPage(
     // line names each one the page was listed under.
     const carried = [
       ...(timeBasis === "added" ? [`time_basis: 'added'`] : []),
-      ...(concept ? [`concept: ${JSON.stringify(concept)}`] : []),
+      ...(concept ? [`concept: ${conceptLiteral(concept)}`] : []),
     ];
     tail =
       `\n\nMore older entries exist — pass cursor: ${nextCursor}` +

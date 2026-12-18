@@ -57,7 +57,9 @@ describe("what a model is shown", () => {
       Record<string, unknown>
     >;
     expect(props.concept.type).toBe("string");
-    expect(props.concept.maxLength).toBe(200);
+    // Counted in characters by a refine (as memory_graph's seeds), so the
+    // limit is stated in the description, not as a UTF-16 maxLength.
+    expect(String(props.concept.description)).toContain("at most 200 characters");
     expect(tool.inputSchema.required ?? []).not.toContain("concept");
     expect(String(props.concept.description)).toContain(
       "'Deploy' does not match 'deploy'",
@@ -96,6 +98,17 @@ describe("the schema refuses what core refuses", () => {
     const res = await mcp.call("memory_list_recent", { concept });
     expect(res.isError).toBeFalsy();
     expect(mcp.requestTo(RECENT).body).toMatchObject({ concept });
+  });
+
+  it("counts characters, not UTF-16 units: 200 emoji pass, 201 do not", async () => {
+    mcp.on(RECENT, { items: [ITEM], next_cursor: null });
+    const ok = await mcp.call("memory_list_recent", { concept: "🎉".repeat(200) });
+    expect(ok.isError).toBeFalsy();
+    expect(recentCalls()).not.toHaveLength(0);
+    const before = recentCalls().length;
+    const bad = await mcp.call("memory_list_recent", { concept: "🎉".repeat(201) });
+    expect(bad.isError).toBe(true);
+    expect(recentCalls()).toHaveLength(before);
   });
 });
 
@@ -156,6 +169,17 @@ describe("a page listed under a concept", () => {
     );
   });
 
+  it("prints an invisible character escaped, with the legend", async () => {
+    mcp.on(RECENT, { items: [ITEM], next_cursor: "cur_c_4" });
+    const text = await mcp.callText("memory_list_recent", {
+      concept: "De\u200bploy",
+      limit: 1,
+    });
+    expect(text).toContain('with concept: "De\\u200bploy"');
+    expect(text).not.toContain("De\u200bploy");
+    expect(text).toContain("JSON string literals");
+  });
+
   it("leaves the cursor line bare without a concept", async () => {
     mcp.on(RECENT, { items: [ITEM], next_cursor: "cur_c_3" });
     const text = await mcp.callText("memory_list_recent", { limit: 1 });
@@ -198,5 +222,25 @@ describe("an empty page under a concept", () => {
     expect(text).toContain(
       'Nothing further in your own domains past this cursor that carries the concept "Deploy".',
     );
+    expect(text).not.toContain("time/author filters");
+  });
+
+  it("past a cursor with filters, keeps the filter note", async () => {
+    mcp.on(RECENT, { items: [], next_cursor: null });
+    const text = await mcp.callText("memory_list_recent", {
+      concept: "Deploy",
+      cursor: "cur_y",
+      since: "2020-01-01T00:00:00Z",
+    });
+    expect(text).toContain("The given time/author filters still bounded this page.");
+  });
+
+  it("escapes the concept on an empty page too", async () => {
+    mcp.on(RECENT, { items: [], next_cursor: null });
+    const text = await mcp.callText("memory_list_recent", {
+      concept: "a\u2028b",
+    });
+    expect(text).toContain('carry the concept "a\\u2028b"');
+    expect(text).toContain("JSON string literals");
   });
 });
