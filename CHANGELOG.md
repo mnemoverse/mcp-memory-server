@@ -56,6 +56,8 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+## [0.19.0] — 2026-12-18
+
 Minor: one optional parameter is added. No tool, no existing parameter and no
 annotation is removed, renamed or retyped; a call that does not pass it sends
 the same request as before.
