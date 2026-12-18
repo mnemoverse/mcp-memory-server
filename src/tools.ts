@@ -420,6 +420,11 @@ const MAX_ID_CHARS = 200;
  * `limits:refresh` after core ships it. */
 const RECENT_CONCEPT_MAX_CHARS = 200;
 
+/** A string made only of what Python's `str.strip()` removes (`str.isspace()`),
+ * the test core applies to `concept` (CodeRabbit, PR #272). */
+const PYTHON_WHITESPACE_ONLY =
+  /^[\t\n\v\f\r\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$/;
+
 /**
  * The memory-item shape shared by memory_read's `outputSchema` and
  * memory_list_recent's (S5, structured-output plan): copied from the
@@ -1553,8 +1558,13 @@ export function registerMemoryTools(
           .refine((v) => [...v].length <= RECENT_CONCEPT_MAX_CHARS, {
             message: `must be at most ${RECENT_CONCEPT_MAX_CHARS} characters`,
           })
-          .refine((v) => v.trim().length > 0, {
+          // Core's rule is Python's `str.strip()`, whose whitespace set is not
+          // JS `trim()`'s: it adds U+001C–U+001F and U+0085 and leaves U+FEFF.
+          .refine((v) => !PYTHON_WHITESPACE_ONLY.test(v), {
             message: "concept must not be empty or whitespace-only",
+          })
+          .refine((v) => !v.includes("\u0000"), {
+            message: "concept must not contain a NUL character",
           })
           .optional()
           .describe(
@@ -1631,6 +1641,11 @@ export function registerMemoryTools(
       // ONE value for the request and for every decision about it — see the note
       // at the top of memory_read.
       const searched = searchedScope(domain);
+      const conceptLegendReserve =
+        concept !== undefined &&
+        exactLiteral(concept, RECENT_CONCEPT_LITERAL_MAX)?.escaped === true
+          ? DOMAIN_ESCAPE_LEGEND.length
+          : 0;
 
       // The caller's `limit` is a CEILING on the item count. The page also has a
       // character budget (LIST_PAGE_CHAR_BUDGET), and whichever binds first ends
@@ -1757,9 +1772,11 @@ export function registerMemoryTools(
         // note's length is reserved up front: it is appended only when a LATER
         // sub-request fails, which cannot be known while this batch is being
         // sized, so every page keeps room for it (CodeRabbit, PR #108).
+        // An escaped concept brings the escape legend with it, appended after
+        // this check, so its length is reserved here too (CodeRabbit, PR #272).
         const fits =
           formatRecentPage(accepted.concat(batch), next, time_basis, concept).length <=
-          LIST_PAGE_CHAR_BUDGET - LIST_PAGE_EARLY_STOP_NOTE.length;
+          LIST_PAGE_CHAR_BUDGET - LIST_PAGE_EARLY_STOP_NOTE.length - conceptLegendReserve;
 
         if (fits) {
           accepted.push(...batch);
@@ -1986,8 +2003,7 @@ export function registerMemoryTools(
               capTail(
                 roomNote,
                 legendNames,
-                concept !== undefined &&
-                  exactLiteral(concept, RECENT_CONCEPT_LITERAL_MAX)?.escaped === true,
+                conceptLegendReserve > 0,
               ),
             ) + roomNote,
             ...legendNames,

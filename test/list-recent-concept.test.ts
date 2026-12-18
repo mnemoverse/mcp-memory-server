@@ -100,6 +100,25 @@ describe("the schema refuses what core refuses", () => {
     expect(mcp.requestTo(RECENT).body).toMatchObject({ concept });
   });
 
+  // Core tests blankness with Python's str.strip(), whose whitespace set
+  // differs from JS trim(): U+001C–U+001F and U+0085 are blank there, U+FEFF
+  // is not. A NUL is refused there too.
+  for (const bad of ["\u0085", "\u001c\u3000", "a\u0000b"]) {
+    it(`${JSON.stringify(bad)} is refused like core refuses it`, async () => {
+      mcp.on(RECENT, { items: [ITEM], next_cursor: null });
+      const res = await mcp.call("memory_list_recent", { concept: bad });
+      expect(res.isError).toBe(true);
+      expect(recentCalls()).toHaveLength(0);
+    });
+  }
+
+  it("a lone U+FEFF is not blank for core, so it is sent", async () => {
+    mcp.on(RECENT, { items: [ITEM], next_cursor: null });
+    const res = await mcp.call("memory_list_recent", { concept: "\ufeff" });
+    expect(res.isError).toBeFalsy();
+    expect(mcp.requestTo(RECENT).body).toMatchObject({ concept: "\ufeff" });
+  });
+
   it("counts characters, not UTF-16 units: 200 emoji pass, 201 do not", async () => {
     mcp.on(RECENT, { items: [ITEM], next_cursor: null });
     const ok = await mcp.call("memory_list_recent", { concept: "🎉".repeat(200) });
