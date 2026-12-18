@@ -213,7 +213,9 @@ describe("an empty answer describes the scope it searched", () => {
       since: "2020-01-01T00:00:00Z",
     });
 
-    expect(text).toContain("Nothing new in your own domains since your watermark.");
+    expect(text).toContain(
+      "No entries in your own domains are dated at or after your watermark.",
+    );
     // The exact sentence that cost two agents a working day. It survived two
     // passes of this release because a note was appended to it instead of the
     // clause being fixed — two voices, the second retracting the first.

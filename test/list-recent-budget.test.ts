@@ -208,6 +208,49 @@ describe("a page of short entries behaves exactly as before", () => {
     // resending the caller's would replay page one forever.
     expect(sent[1]).toMatchObject({ cursor: "cur_15" });
   });
+
+  it("carries the caller's time_basis on every sub-request, cursor ones included (core#991)", async () => {
+    // A cursor continues only the basis it was issued under; core answers a
+    // cursor sent with the other basis with a 400. Sub-request 2 onwards
+    // carries the SERVER's cursor, so it must carry the same basis too.
+    mcp.on(RECENT, pagingFeed(entries(100, 50)));
+
+    await mcp.callText("memory_list_recent", {
+      limit: 25,
+      time_basis: "added",
+      cursor: "cur_5",
+    });
+
+    const sent = mcp.calls
+      .filter((c) => c.key === RECENT)
+      .map((c) => c.body as Record<string, unknown>);
+    expect(sent.length).toBeGreaterThan(1);
+    for (const body of sent) expect(body).toMatchObject({ time_basis: "added" });
+    expect(sent[0]).toMatchObject({ cursor: "cur_5" });
+    expect(sent[1]).toMatchObject({ cursor: "cur_15" });
+  });
+
+  it("sends no time_basis on any sub-request when the caller passed none", async () => {
+    // Against a core without #991 the request stays what it was.
+    mcp.on(RECENT, pagingFeed(entries(100, 50)));
+
+    await mcp.callText("memory_list_recent", { limit: 25 });
+
+    const sent = mcp.calls
+      .filter((c) => c.key === RECENT)
+      .map((c) => c.body as Record<string, unknown>);
+    expect(sent.length).toBeGreaterThan(1);
+    for (const body of sent) expect(body).not.toHaveProperty("time_basis");
+  });
+
+  it("refuses a time_basis outside the two the service knows, before any request", async () => {
+    mcp.on(RECENT, pagingFeed(entries(5, 50)));
+
+    const res = await mcp.call("memory_list_recent", { time_basis: "saved" });
+
+    expect(res.isError).toBe(true);
+    expect(mcp.calls.filter((c) => c.key === RECENT)).toHaveLength(0);
+  });
 });
 
 describe("one entry larger than the whole budget", () => {

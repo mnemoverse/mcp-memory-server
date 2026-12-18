@@ -28,7 +28,7 @@ Parameters:
 - top_k (integer, optional, default 5): Requested number of results, 1-500. The server sends 5 when you omit it; the engine's own default (10) never applies. Not a hard cap: association expansion can return more, and the relevance floor can return fewer.
 - domain (string, optional): Filter by domain namespace.
 - order_by (string, optional): "relevance" (default) or "recency" — matched set newest-first.
-- since / until (ISO-8601 strings, optional): inclusive created_at bounds; naive = UTC.
+- since / until (ISO-8601 strings, optional): inclusive bounds on each memory's time: when the remembered thing happened (occurred_at) when the write gave one, otherwise when it was saved (created_at); naive = UTC. Applied to the matches after the search, so fewer than top_k can come back; memory_list_recent is the complete time window.
 - exclude_author (string, optional): drop memories written by this author principal. Results never show a principal, so only pass one known from elsewhere (e.g. the REST API); a guess like "me" silently filters nothing.
 - diversity (number, optional, default 0): 0 to 1. Above 0, a match that is a near-copy of one already picked gives its slot to the next distinct memory (maximal marginal relevance). Changes which memories come back, not their scores; applies only when there are more matches than top_k and top_k is below 200.
 - include_history (boolean, optional): also return memories that a later write replaced, each marked "replaced by <id>". Replaced memories are hidden when the account hides them; this returns them. It makes them eligible under normal ranking and top_k, not a promise of the complete history.
@@ -41,11 +41,12 @@ List the newest memories first — no search query. Resuming after a break or ca
 
 Parameters:
 - domain (string, optional): e.g. a room address "xroom:...".
-- since (ISO-8601 string, optional): only entries at/after this instant (inclusive) — your novelty watermark.
-- until (ISO-8601 string, optional): only entries at/before this instant (inclusive) — pair with since to read a closed window.
+- since (ISO-8601 string, optional): only entries at/after this instant (inclusive; naive = UTC), on the time time_basis names. For "what is new since I last looked?" pass time_basis "added".
+- until (ISO-8601 string, optional): only entries at/before this instant (inclusive), on the same time — pair with since to read a closed window.
+- time_basis (string, optional): "event" (default) or "added". Which time orders the feed and which time since, until and cursor read. "event": the entry's own date (occurred_at) when it has one, otherwise when it was saved, for "what happened since X". "added": when the entry was saved (created_at), for "what was saved or added since X". The two differ only for entries that carry their own date: imports and API/SDK writes that passed occurred_at; memories saved with memory_write have none, so for them both agree. Example: an import made yesterday of a note dated May is in yesterday's window only with "added". Reuse a cursor with the same time_basis.
 - exclude_author (string, optional): drop entries written by this author principal — same caveat as on memory_read: results never show a principal, so a guess like "me" filters nothing.
 - limit (integer, optional, default 20): page size, 1-100.
-- cursor (string, optional): opaque cursor from the previous page — stable paging, no skips or duplicates.
+- cursor (string, optional): opaque cursor from the previous page — stable paging, no skips or duplicates. Pass the same time_basis as the call that returned it.
 
 Returns: Entries newest-first with created_at, author tag, and id; plus a cursor line when older entries exist.
 

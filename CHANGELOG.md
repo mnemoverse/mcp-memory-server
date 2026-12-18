@@ -56,6 +56,50 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+Minor: one optional parameter is added. No tool, no existing parameter and no
+annotation is removed, renamed or retyped; a call that does not pass it sends
+the same request as before.
+
+### Added
+
+- **`memory_list_recent` takes `time_basis`: `"event"` (default) or
+  `"added"`.** The feed orders and bounds entries by each entry's own date
+  (`occurred_at` when it has one, otherwise `created_at`), so "what did we
+  save since Friday?" missed an import made yesterday of a note dated May.
+  With `"added"` the ordering, `since`, `until` and the cursor read
+  `created_at`, when the entry was saved. The two differ only for entries that
+  carry their own date: imports and API/SDK writes that passed `occurred_at`;
+  `memory_write` sets none, so for memories saved through this server both
+  give the same answer. The value is forwarded only when passed (an empty
+  string counts as not passed), on every sub-request of a page, so a cursor
+  travels with the basis it was issued under; the memory service refuses a
+  cursor sent with the other one, and that 400 reaches the caller with the
+  service's sentence naming both. Under `"added"` the page's cursor line says
+  `pass cursor: … with time_basis: 'added'`. The memory service side is
+  mnemoverse-core#991, live in production since 2026-12-18 (merge
+  00c8da4b); an older self-hosted core ignores the field and answers by event
+  time.
+- **An empty feed with a watermark says which time it read.** "Nothing new in
+  … since your watermark." was false under the default basis, where an import
+  saved after the watermark with an earlier date is outside the window. Under
+  the default it now says "No entries in … are dated at or after your
+  watermark." and that such entries are listed only with `time_basis:
+  'added'`; under `"added"` it says "Nothing was saved in … since your
+  watermark."
+
+### Fixed
+
+- **`since` and `until` say which time they bound.** On `memory_read` they
+  said "created at/after" and "created at/before", and on
+  `memory_list_recent` "created at/after", but the memory service bounds a
+  memory by `occurred_at` when the write gave one, otherwise `created_at`. The
+  descriptions now say so; `memory_read`'s also says the bounds apply to the
+  matches after the search, so fewer than `top_k` can come back. The
+  `memory_list_recent` description says when to pass `time_basis: "added"`,
+  and its `items` output field no longer says "creation time descending".
+  Same wording in `llms.txt`, `llms-install.md` and the README
+  (mnemoverse-mcp-remote#108).
+
 ## [0.18.2] — 2026-12-17
 
 A patch: what two answers say. No tool, parameter, annotation or schema change.
