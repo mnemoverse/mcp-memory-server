@@ -412,6 +412,12 @@ const SUPERSEDES_MAX_ITEMS = 32;
  *  (OD-7), so there is no format to check, only inline safety. */
 const MAX_ID_CHARS = 200;
 
+/** Longest `concept` the memory service accepts on POST /memory/recent
+ * (mnemoverse-core#1013). A literal, not CORE_LIMITS: that file is generated
+ * from the deployed OpenAPI contract and takes this field with the next
+ * `limits:refresh` after core ships it. */
+const RECENT_CONCEPT_MAX_CHARS = 200;
+
 /**
  * The memory-item shape shared by memory_read's `outputSchema` and
  * memory_list_recent's (S5, structured-output plan): copied from the
@@ -1505,7 +1511,7 @@ export function registerMemoryTools(
     "memory_list_recent",
     {
       description:
-        "List the NEWEST memories first — no search query needed. Semantic search answers 'what do I know about X'; this answers 'what happened lately': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. For what's new since you last looked, pass `since` (your last-seen time) with time_basis: 'added'; the default orders by each entry's own date, which differs only for imports and API writes that carry one. Page through older entries with the returned cursor. Complete by construction WITHIN ONE SCOPE — nothing is skipped there, unlike a semantic search. A page is also bounded by SIZE: long entries make it shorter than `limit`, with a cursor for the rest — nothing is dropped. To catch up on a shared room you MUST pass its address as `domain`: rooms are separate stores and an unscoped call never covers them, though it names the ones you have (`rooms_not_searched`).",
+        "List the NEWEST memories first — no search query needed. Semantic search answers 'what do I know about X'; this answers 'what happened lately': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. For what's new since you last looked, pass `since` (your last-seen time) with time_basis: 'added'; the default orders by each entry's own date, which differs only for imports and API writes that carry one. To list the latest entries carrying one concept, pass `concept`. Page through older entries with the returned cursor. Complete by construction WITHIN ONE SCOPE — nothing is skipped there, unlike a semantic search. A page is also bounded by SIZE: long entries make it shorter than `limit`, with a cursor for the rest — nothing is dropped. To catch up on a shared room you MUST pass its address as `domain`: rooms are separate stores and an unscoped call never covers them, though it names the ones you have (`rooms_not_searched`).",
       inputSchema: {
         domain: z
           .string()
@@ -1535,6 +1541,16 @@ export function registerMemoryTools(
           )
           .describe(
             "Which time orders the feed and which time `since`, `until` and `cursor` read. 'event' (default): the entry's own date (occurred_at) when it has one, otherwise when it was saved; use it for 'what happened since X'. 'added': when the entry was saved to memory (created_at); use it for 'what was saved or added since X'. The two differ only for entries that carry their own date: imports and API/SDK writes that passed occurred_at. Memories saved with memory_write have none, so for them both give the same answer. Example: an import made yesterday of a note dated May is in yesterday's window only with 'added'. A cursor continues only the time_basis it was returned under: pass the same time_basis with it.",
+          ),
+        concept: z
+          .string()
+          .max(RECENT_CONCEPT_MAX_CHARS)
+          .refine((v) => v.trim().length > 0, {
+            message: "concept must not be empty or whitespace-only",
+          })
+          .optional()
+          .describe(
+            "Only entries that carry this concept, matched exactly against the concepts shown on each entry: pass one the way an entry shows it ('Deploy' does not match 'deploy'). Combines with domain, since, until and time_basis. A cursor does not carry it: send the same concept with each page's cursor. Omit it for the unfiltered feed.",
           ),
         exclude_author: z
           .string()
@@ -1594,7 +1610,16 @@ export function registerMemoryTools(
         openWorldHint: false,
       },
     },
-    async ({ domain, since, until, exclude_author, limit, cursor, time_basis }) => {
+    async ({
+      domain,
+      since,
+      until,
+      exclude_author,
+      limit,
+      cursor,
+      time_basis,
+      concept,
+    }) => {
       // ONE value for the request and for every decision about it — see the note
       // at the top of memory_read.
       const searched = searchedScope(domain);
@@ -1636,6 +1661,7 @@ export function registerMemoryTools(
                 // the server's cursor continues only the basis it was issued
                 // under, so dropping it after the first request would be a 400.
                 time_basis,
+                concept,
               }),
             ),
           });
@@ -1724,7 +1750,7 @@ export function registerMemoryTools(
         // sub-request fails, which cannot be known while this batch is being
         // sized, so every page keeps room for it (CodeRabbit, PR #108).
         const fits =
-          formatRecentPage(accepted.concat(batch), next, time_basis).length <=
+          formatRecentPage(accepted.concat(batch), next, time_basis, concept).length <=
           LIST_PAGE_CHAR_BUDGET - LIST_PAGE_EARLY_STOP_NOTE.length;
 
         if (fits) {
@@ -1855,7 +1881,20 @@ export function registerMemoryTools(
         const scope = await probeScope(searched);
         const scopeNote = readScopeNote(scope);
         const where = scopeLabel(searched);
-        const head = cursor
+        const head = concept
+          ? // A concept narrows the feed to the entries that carry it, so an
+            // empty page is about that label, not about the scope or a window.
+            // A cursor is a position and the concept did not move with it.
+            (cursor
+              ? `Nothing further in ${where} past this cursor` +
+                ` that carries the concept "${concept}".`
+              : `No entries in ${where} carry the concept "${concept}"` +
+                (since || until || exclude_author
+                  ? ` within the given time/author filters`
+                  : ``) +
+                `. A concept matches exactly, case included: check the ` +
+                `spelling shown on an entry.`)
+          : cursor
           ? `Nothing further in ${where} past this cursor — entries may have been ` +
             `removed since the previous page was fetched.` +
             (since || until || exclude_author
@@ -1918,7 +1957,7 @@ export function registerMemoryTools(
         withEscapeLegendAt(
           MAX_DOMAIN_TAG_LITERAL,
           capResult(
-            formatRecentPage(items, acceptedCursor, time_basis) +
+            formatRecentPage(items, acceptedCursor, time_basis, concept) +
               (stoppedEarly ? LIST_PAGE_EARLY_STOP_NOTE : ""),
             // Still true, and now only reachable when ONE entry is larger
             // than the whole budget: the case `limit` cannot fix and the

@@ -66,6 +66,7 @@ const SENTINEL: Record<string, unknown> = {
   supersedes: ["7c9e6679-7425-40de-944b-e07fc1f90ae7"],
   include_history: true,
   time_basis: "added",
+  concept: "sentinel-recent-concept",
 };
 
 /** The parameter names a model is shown — from the wire, not from the source. */
@@ -167,6 +168,7 @@ describe("every advertised parameter reaches the wire, carrying its own value", 
 describe("memory_list_recent", () => {
   it("advertises exactly the filters the feed supports", async () => {
     expect((await advertisedParams("memory_list_recent")).sort()).toEqual([
+      "concept",
       "cursor",
       "domain",
       "exclude_author",

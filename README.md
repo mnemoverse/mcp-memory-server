@@ -438,7 +438,7 @@ Restart the client after editing its config, then run the two-session check from
 |------|-------------|
 | `memory_write` | Store a memory — insight, preference, lesson learned |
 | `memory_read` | Search memories by natural language query (optional recency ordering, time bounds, author exclusion) |
-| `memory_list_recent` | List newest memories first — no query; `since`/`until` bounds (inclusive) on the event time or, with `time_basis: "added"`, the time saved + cursor paging |
+| `memory_list_recent` | List newest memories first — no query; `since`/`until` bounds (inclusive) on the event time or, with `time_basis: "added"`, the time saved, optionally only one `concept` + cursor paging |
 | `memory_feedback` | Rate a recalled memory as helpful or misleading, which re-ranks what comes back next |
 | `memory_stats` | Check how many memories stored, which domains exist |
 | `memory_create_room` | Create a shared memory room; its address works as a `domain` on write/read |
@@ -631,7 +631,7 @@ What each tool sends:
 |---|---|
 | `memory_write` | the `content`, `concepts`, and `domain` you pass, and the `supersedes` ids when you pass them |
 | `memory_read` | the `query`, plus any filters: `domain`, `since`/`until`, `exclude_author`, `top_k`, `order_by`, `include_history` |
-| `memory_list_recent` | the feed filters: `domain`, `since`/`until`, `time_basis`, `exclude_author`, `limit`, `cursor` |
+| `memory_list_recent` | the feed filters: `domain`, `since`/`until`, `time_basis`, `concept`, `exclude_author`, `limit`, `cursor` |
 | `memory_feedback` | the `memory_ids` being rated (sent to the API as `atom_ids`), the `outcome` score, and the `domain` when you pass one (a shared room's address) |
 | `memory_create_room` | the room `name` and `description` |
 | `memory_invite_to_room` | the `room_id`, invite `scope`, and expiry |
