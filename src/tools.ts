@@ -18,7 +18,9 @@ import {
   CURSOR_RE,
   formatDateTag,
   formatReadItem,
+  conceptLiteral,
   formatRecentPage,
+  RECENT_CONCEPT_LITERAL_MAX,
   rawAuthorName,
   safeInline,
   structuredItem,
@@ -412,6 +414,17 @@ const SUPERSEDES_MAX_ITEMS = 32;
  *  (OD-7), so there is no format to check, only inline safety. */
 const MAX_ID_CHARS = 200;
 
+/** Longest `concept` the memory service accepts on POST /memory/recent
+ * (mnemoverse-core#1013). A literal, not CORE_LIMITS: that file is generated
+ * from the deployed OpenAPI contract and takes this field with the next
+ * `limits:refresh` after core ships it. */
+const RECENT_CONCEPT_MAX_CHARS = 200;
+
+/** A string made only of what Python's `str.strip()` removes (`str.isspace()`),
+ * the test core applies to `concept` (CodeRabbit, PR #272). */
+const PYTHON_WHITESPACE_ONLY =
+  /^[\t\n\v\f\r\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$/;
+
 /**
  * The memory-item shape shared by memory_read's `outputSchema` and
  * memory_list_recent's (S5, structured-output plan): copied from the
@@ -582,12 +595,14 @@ const ROOMS_NOT_SEARCHED_OUTPUT = z
 function capTail(
   roomNote: string,
   names: readonly (string | null | undefined)[],
+  extraLegend = false,
 ): number {
   const legendPending =
     !roomNote.includes(DOMAIN_ESCAPE_LEGEND) &&
-    names.some(
+    (extraLegend ||
+      names.some(
       (n) => exactLiteral(n, MAX_DOMAIN_TAG_LITERAL)?.escaped === true,
-    );
+      ));
   return roomNote.length + (legendPending ? DOMAIN_ESCAPE_LEGEND.length : 0);
 }
 
@@ -1505,7 +1520,7 @@ export function registerMemoryTools(
     "memory_list_recent",
     {
       description:
-        "List the NEWEST memories first — no search query needed. Semantic search answers 'what do I know about X'; this answers 'what happened lately': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. For what's new since you last looked, pass `since` (your last-seen time) with time_basis: 'added'; the default orders by each entry's own date, which differs only for imports and API writes that carry one. Page through older entries with the returned cursor. Complete by construction WITHIN ONE SCOPE — nothing is skipped there, unlike a semantic search. A page is also bounded by SIZE: long entries make it shorter than `limit`, with a cursor for the rest — nothing is dropped. To catch up on a shared room you MUST pass its address as `domain`: rooms are separate stores and an unscoped call never covers them, though it names the ones you have (`rooms_not_searched`).",
+        "List the NEWEST memories first — no search query needed. Semantic search answers 'what do I know about X'; this answers 'what happened lately': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. For what's new since you last looked, pass `since` (your last-seen time) with time_basis: 'added'; the default orders by each entry's own date, which differs only for imports and API writes that carry one. To list the latest entries carrying one concept, pass `concept`. Page through older entries with the returned cursor. Complete by construction WITHIN ONE SCOPE — nothing is skipped there, unlike a semantic search. A page is also bounded by SIZE: long entries make it shorter than `limit`, with a cursor for the rest — nothing is dropped. To catch up on a shared room you MUST pass its address as `domain`: rooms are separate stores and an unscoped call never covers them, though it names the ones you have (`rooms_not_searched`).",
       inputSchema: {
         domain: z
           .string()
@@ -1535,6 +1550,25 @@ export function registerMemoryTools(
           )
           .describe(
             "Which time orders the feed and which time `since`, `until` and `cursor` read. 'event' (default): the entry's own date (occurred_at) when it has one, otherwise when it was saved; use it for 'what happened since X'. 'added': when the entry was saved to memory (created_at); use it for 'what was saved or added since X'. The two differ only for entries that carry their own date: imports and API/SDK writes that passed occurred_at. Memories saved with memory_write have none, so for them both give the same answer. Example: an import made yesterday of a note dated May is in yesterday's window only with 'added'. A cursor continues only the time_basis it was returned under: pass the same time_basis with it.",
+          ),
+        concept: z
+          .string()
+          // CODE-POINT length, as memory_graph's seeds: `.max()` counts UTF-16
+          // units, and core's bound counts characters (Copilot, PR #272).
+          .refine((v) => [...v].length <= RECENT_CONCEPT_MAX_CHARS, {
+            message: `must be at most ${RECENT_CONCEPT_MAX_CHARS} characters`,
+          })
+          // Core's rule is Python's `str.strip()`, whose whitespace set is not
+          // JS `trim()`'s: it adds U+001C–U+001F and U+0085 and leaves U+FEFF.
+          .refine((v) => !PYTHON_WHITESPACE_ONLY.test(v), {
+            message: "concept must not be empty or whitespace-only",
+          })
+          .refine((v) => !v.includes("\u0000"), {
+            message: "concept must not contain a NUL character",
+          })
+          .optional()
+          .describe(
+            "Only entries that carry this concept (at most 200 characters), matched exactly against the concepts shown on each entry: pass one the way an entry shows it ('Deploy' does not match 'deploy'). Combines with domain, since, until and time_basis. A cursor does not carry it: send the same concept with each page's cursor. Omit it for the unfiltered feed.",
           ),
         exclude_author: z
           .string()
@@ -1594,10 +1628,24 @@ export function registerMemoryTools(
         openWorldHint: false,
       },
     },
-    async ({ domain, since, until, exclude_author, limit, cursor, time_basis }) => {
+    async ({
+      domain,
+      since,
+      until,
+      exclude_author,
+      limit,
+      cursor,
+      time_basis,
+      concept,
+    }) => {
       // ONE value for the request and for every decision about it — see the note
       // at the top of memory_read.
       const searched = searchedScope(domain);
+      const conceptLegendReserve =
+        concept !== undefined &&
+        exactLiteral(concept, RECENT_CONCEPT_LITERAL_MAX)?.escaped === true
+          ? DOMAIN_ESCAPE_LEGEND.length
+          : 0;
 
       // The caller's `limit` is a CEILING on the item count. The page also has a
       // character budget (LIST_PAGE_CHAR_BUDGET), and whichever binds first ends
@@ -1636,6 +1684,7 @@ export function registerMemoryTools(
                 // the server's cursor continues only the basis it was issued
                 // under, so dropping it after the first request would be a 400.
                 time_basis,
+                concept,
               }),
             ),
           });
@@ -1723,9 +1772,11 @@ export function registerMemoryTools(
         // note's length is reserved up front: it is appended only when a LATER
         // sub-request fails, which cannot be known while this batch is being
         // sized, so every page keeps room for it (CodeRabbit, PR #108).
+        // An escaped concept brings the escape legend with it, appended after
+        // this check, so its length is reserved here too (CodeRabbit, PR #272).
         const fits =
-          formatRecentPage(accepted.concat(batch), next, time_basis).length <=
-          LIST_PAGE_CHAR_BUDGET - LIST_PAGE_EARLY_STOP_NOTE.length;
+          formatRecentPage(accepted.concat(batch), next, time_basis, concept).length <=
+          LIST_PAGE_CHAR_BUDGET - LIST_PAGE_EARLY_STOP_NOTE.length - conceptLegendReserve;
 
         if (fits) {
           accepted.push(...batch);
@@ -1855,7 +1906,23 @@ export function registerMemoryTools(
         const scope = await probeScope(searched);
         const scopeNote = readScopeNote(scope);
         const where = scopeLabel(searched);
-        const head = cursor
+        const head = concept
+          ? // A concept narrows the feed to the entries that carry it, so an
+            // empty page is about that label, not about the scope or a window.
+            // A cursor is a position and the concept did not move with it.
+            (cursor
+              ? `Nothing further in ${where} past this cursor` +
+                ` that carries the concept ${conceptLiteral(concept)}.` +
+                (since || until || exclude_author
+                  ? ` The given time/author filters still bounded this page.`
+                  : ``)
+              : `No entries in ${where} carry the concept ${conceptLiteral(concept)}` +
+                (since || until || exclude_author
+                  ? ` within the given time/author filters`
+                  : ``) +
+                `. A concept matches exactly, case included: check the ` +
+                `spelling shown on an entry.`)
+          : cursor
           ? `Nothing further in ${where} past this cursor — entries may have been ` +
             `removed since the previous page was fetched.` +
             (since || until || exclude_author
@@ -1876,9 +1943,13 @@ export function registerMemoryTools(
         // spent; the others are absence claims over the whole scope), so
         // there is no cursor value the text could be said to agree with.
         return structured(
-          withDomainEscapeLegend(
-            head + futureSinceNote(since, Date.now()) + scopeNote,
-            searched,
+          withEscapeLegendAt(
+            RECENT_CONCEPT_LITERAL_MAX,
+            withDomainEscapeLegend(
+              head + futureSinceNote(since, Date.now()) + scopeNote,
+              searched,
+            ),
+            concept,
           ),
           {
             items: [],
@@ -1915,18 +1986,29 @@ export function registerMemoryTools(
         //
         // Author names are candidates too, not just domains: same reasoning
         // as memory_read's call site above (I66-1..I66-3, issue #66).
+        // The concept is named in the cursor line, printed by its own cap
+        // (it can be longer than a domain), so its legend is a second call;
+        // the legend is added once, whichever call needs it first.
         withEscapeLegendAt(
-          MAX_DOMAIN_TAG_LITERAL,
-          capResult(
-            formatRecentPage(items, acceptedCursor, time_basis) +
-              (stoppedEarly ? LIST_PAGE_EARLY_STOP_NOTE : ""),
-            // Still true, and now only reachable when ONE entry is larger
-            // than the whole budget: the case `limit` cannot fix and the
-            // global cap has to.
-            "Lower `limit` or add a `domain` for smaller pages.",
-            capTail(roomNote, legendNames),
-          ) + roomNote,
-          ...legendNames,
+          RECENT_CONCEPT_LITERAL_MAX,
+          withEscapeLegendAt(
+            MAX_DOMAIN_TAG_LITERAL,
+            capResult(
+              formatRecentPage(items, acceptedCursor, time_basis, concept) +
+                (stoppedEarly ? LIST_PAGE_EARLY_STOP_NOTE : ""),
+              // Still true, and now only reachable when ONE entry is larger
+              // than the whole budget: the case `limit` cannot fix and the
+              // global cap has to.
+              "Lower `limit` or add a `domain` for smaller pages.",
+              capTail(
+                roomNote,
+                legendNames,
+                conceptLegendReserve > 0,
+              ),
+            ) + roomNote,
+            ...legendNames,
+          ),
+          concept,
         ),
         {
           items: items.map(structuredItem),

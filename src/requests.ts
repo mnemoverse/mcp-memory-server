@@ -57,6 +57,7 @@ export interface RecentArgs {
   limit?: number;
   cursor?: string;
   time_basis?: "event" | "added";
+  concept?: string;
 }
 
 export interface WriteArgs {
@@ -149,6 +150,10 @@ export function recentRequestBody(a: RecentArgs): Record<string, unknown> {
     limit: a.limit || 20,
     cursor: a.cursor || undefined,
     ...(a.time_basis ? { time_basis: a.time_basis } : {}),
+    // Sent only when the caller passed one (core#1013); core compares it
+    // exactly, so it goes through untouched. It travels with every sub-request
+    // of a page, cursor included: a cursor does not carry the concept.
+    ...(a.concept ? { concept: a.concept } : {}),
   };
 }
 

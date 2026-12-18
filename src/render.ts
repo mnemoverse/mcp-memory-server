@@ -420,10 +420,22 @@ export const CURSOR_RE = /^[A-Za-z0-9_=-]{1,512}$/;
 // `timeBasis` is the basis the page was listed under. A cursor continues only
 // that basis (core#991 answers the other one with a 400), so under "added" the
 // hint names it; under the default the bare cursor already continues correctly.
+/** The longest literal a concept core accepts (200 characters) can print as:
+ * every character escaped as a surrogate pair (`\\uXXXX\\uXXXX`), plus the
+ * quotes. A cap no accepted concept reaches, so it is always named. */
+export const RECENT_CONCEPT_LITERAL_MAX = 200 * 12 + 2;
+
+/** A concept named inside a sentence, printed exactly (src/names.ts): one line,
+ * invisible and bidi characters escaped, so the caller can send it back. */
+export function conceptLiteral(concept: string): string {
+  return exactLiteral(concept, RECENT_CONCEPT_LITERAL_MAX)?.literal ?? "the concept you passed";
+}
+
 export function formatRecentPage(
   items: RecentItem[],
   nextCursor?: unknown,
   timeBasis?: "event" | "added",
+  concept?: string,
 ): string {
   const lines = items.map((it, i) => formatRecentItem(it, i));
   // Defense-in-depth (CN-032 posture): the cursor is server-supplied and
@@ -448,9 +460,15 @@ export function formatRecentPage(
   if (nextCursor == null) {
     tail = `\n\n(end of feed — nothing older)`;
   } else if (typeof nextCursor === "string" && CURSOR_RE.test(nextCursor)) {
+    // A cursor continues neither the basis nor the concept by itself, so the
+    // line names each one the page was listed under.
+    const carried = [
+      ...(timeBasis === "added" ? [`time_basis: 'added'`] : []),
+      ...(concept ? [`concept: ${conceptLiteral(concept)}`] : []),
+    ];
     tail =
       `\n\nMore older entries exist — pass cursor: ${nextCursor}` +
-      (timeBasis === "added" ? ` with time_basis: 'added'` : ``);
+      (carried.length ? ` with ${carried.join(" and ")}` : ``);
   } else {
     tail = `\n\nMore entries exist but the continuation token could not be displayed — narrow the window with since/until instead`;
   }

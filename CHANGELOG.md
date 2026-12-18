@@ -56,6 +56,42 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+## [0.20.0] — 2026-12-18
+
+Minor: one optional parameter is added. No tool, no existing parameter and no
+annotation is removed, renamed or retyped; a call that does not pass it sends
+the same request as before.
+
+### Added
+
+- **`memory_list_recent` takes `concept`: the newest entries that carry one
+  concept.** It is matched exactly against the concepts each entry shows (the
+  parenthesised list after the entry, already printed since before this
+  release): same characters, same case, no normalisation, so `"Deploy"` does
+  not match `"deploy"`. It combines with `domain`, `since`, `until` and
+  `time_basis`, and the filter is applied before the page is cut, so pages
+  stay full. A cursor does not carry the concept: the tool description and the
+  cursor line (`pass cursor: … with concept: "Deploy"`) say to send the same
+  concept with each page's cursor, and the value goes with every sub-request
+  of a page. A blank or whitespace-only value (whitespace as the memory
+  service counts it), one with a NUL, or one over 200 characters is refused
+  before any request is made (the memory service refuses the same with a
+  400). The value is forwarded only when passed, and the empty-page and
+  cursor lines print it as an exact JSON literal. Toward #260: its item 1,
+  showing each entry's concepts, was already in place; its item 2 asks for the
+  filter on `memory_read`'s search, which this does not add, so #260 stays
+  open.
+  **Needs a memory service with mnemoverse-core#1013.** That service's
+  `POST /memory/recent` body model does not forbid unknown fields, so an older
+  one ignores `concept` and answers with the unfiltered feed instead of an
+  error: against such a service the filter does nothing, and the answer is not
+  marked as unfiltered.
+- **An empty page under a `concept` speaks about the concept.** "No entries in
+  … carry the concept "x"." with a reminder that a concept matches exactly,
+  case included, and to check the spelling shown on an entry; with time or
+  author filters it says they also bounded the page. Past a cursor it says
+  nothing further carries the concept.
+
 ## [0.19.0] — 2026-12-18
 
 Minor: one optional parameter is added. No tool, no existing parameter and no

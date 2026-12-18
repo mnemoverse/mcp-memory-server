@@ -166,6 +166,16 @@ describe("recentRequestBody matches 0.8.0 for every domain shape", () => {
       wire(recentRequestBody({ time_basis: "added", cursor: "abc_DEF-1" })),
     ).toBe('{"limit":20,"cursor":"abc_DEF-1","time_basis":"added"}');
   });
+
+  it("sends concept only when the caller passed one, untouched (core#1013)", () => {
+    expect(recentRequestBody({})).not.toHaveProperty("concept");
+    expect(recentRequestBody({ concept: "" })).not.toHaveProperty("concept");
+    // Exact text: no trimming, no case change.
+    expect(recentRequestBody({ concept: " Deploy " }).concept).toBe(" Deploy ");
+    expect(
+      wire(recentRequestBody({ concept: "Deploy", cursor: "abc_DEF-1" })),
+    ).toBe('{"limit":20,"cursor":"abc_DEF-1","concept":"Deploy"}');
+  });
 });
 
 describe("writeRequestBody matches 0.8.0 for every domain shape", () => {
