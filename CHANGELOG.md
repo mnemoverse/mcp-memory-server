@@ -73,10 +73,14 @@ the same request as before.
   stay full. A cursor does not carry the concept: the tool description and the
   cursor line (`pass cursor: … with concept: "Deploy"`) say to send the same
   concept with each page's cursor, and the value goes with every sub-request
-  of a page. A blank or whitespace-only value, or one over 200 characters, is
-  refused before any request is made (the memory service refuses the same
-  with a 400). The value is forwarded only when passed. Closes item 2 of
-  #260; item 1, showing each entry's concepts, was already in place.
+  of a page. A blank or whitespace-only value (whitespace as the memory
+  service counts it), one with a NUL, or one over 200 characters is refused
+  before any request is made (the memory service refuses the same with a
+  400). The value is forwarded only when passed, and the empty-page and
+  cursor lines print it as an exact JSON literal. Toward #260: its item 1,
+  showing each entry's concepts, was already in place; its item 2 asks for the
+  filter on `memory_read`'s search, which this does not add, so #260 stays
+  open.
   **Needs a memory service with mnemoverse-core#1013.** That service's
   `POST /memory/recent` body model does not forbid unknown fields, so an older
   one ignores `concept` and answers with the unfiltered feed instead of an
