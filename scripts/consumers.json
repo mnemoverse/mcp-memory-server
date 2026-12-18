@@ -35,7 +35,7 @@
         "url": "https://mcp.mnemoverse.com/health",
         "field": "package.version"
       },
-      "fix": "merge the pin bump in mnemoverse-mcp-remote (the Dependabot PR or the receiver's PR) and let Railway deploy it; the package field appears once step 4 PR 4 (observability) is deployed."
+      "fix": "merge the pin bump in mnemoverse-mcp-remote: the PR its surface-bump workflow opens from branch bot/mcp-memory-server-<version> (or the Dependabot PR) and let Railway deploy it; the package field appears once step 4 PR 4 (observability) is deployed."
     }
   ]
 }
