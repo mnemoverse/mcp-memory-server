@@ -1887,8 +1887,8 @@ export function registerMemoryTools(
             // A cursor is a position and the concept did not move with it.
             (cursor
               ? `Nothing further in ${where} past this cursor` +
-                ` that carries the concept "${concept}".`
-              : `No entries in ${where} carry the concept "${concept}"` +
+                ` that carries the concept ${JSON.stringify(concept)}.`
+              : `No entries in ${where} carry the concept ${JSON.stringify(concept)}` +
                 (since || until || exclude_author
                   ? ` within the given time/author filters`
                   : ``) +
