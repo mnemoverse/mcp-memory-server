@@ -1505,7 +1505,7 @@ export function registerMemoryTools(
     "memory_list_recent",
     {
       description:
-        "List the NEWEST memories first — no search query needed. Semantic search answers 'what do I know about X'; this answers 'what happened lately': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. Pass `since` (your last-seen time) to get only what's new, and page through older entries with the returned cursor. By default entries are ordered and bounded by when the remembered thing happened; to ask what was saved or added to memory since a time, pass time_basis: 'added'. Complete by construction WITHIN ONE SCOPE — nothing is skipped there, unlike a semantic search. A page is also bounded by SIZE, so a page of long entries comes back shorter than `limit` and hands you a cursor for the rest — nothing is dropped, and following the cursor is how you get it. To catch up on a shared room you MUST pass its address as `domain`: rooms are separate stores and an unscoped call never covers them, though it names the ones you have (`rooms_not_searched`).",
+        "List the NEWEST memories first — no search query needed. Semantic search answers 'what do I know about X'; this answers 'what happened lately': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. For what's new since you last looked, pass `since` (your last-seen time) with time_basis: 'added'; the default orders by each entry's own date, which differs only for imports and API writes that carry one. Page through older entries with the returned cursor. Complete by construction WITHIN ONE SCOPE — nothing is skipped there, unlike a semantic search. A page is also bounded by SIZE: long entries make it shorter than `limit`, with a cursor for the rest — nothing is dropped. To catch up on a shared room you MUST pass its address as `domain`: rooms are separate stores and an unscoped call never covers them, though it names the ones you have (`rooms_not_searched`).",
       inputSchema: {
         domain: z
           .string()
@@ -1517,7 +1517,7 @@ export function registerMemoryTools(
           .string()
           .optional()
           .describe(
-            "Only entries at/after this ISO-8601 instant (inclusive; naive = UTC), on the time `time_basis` names: by default when the remembered thing happened (occurred_at when the write gave one, otherwise created_at); with time_basis 'added', when the entry was saved (created_at). For a novelty watermark ('what is new since I last looked?') pass time_basis 'added': under the default, an entry saved now about an earlier date falls before the watermark.",
+            "Only entries at/after this ISO-8601 instant (inclusive; naive = UTC), on the time `time_basis` names: by default the entry's own date (occurred_at) when it has one, otherwise when it was saved (created_at); with time_basis 'added', when it was saved. For 'what is new since I last looked?' pass time_basis 'added': under the default, an import made after your watermark of notes dated before it falls outside the window.",
           ),
         until: z
           .string()
@@ -1525,11 +1525,16 @@ export function registerMemoryTools(
           .describe(
             "Only entries at/before this ISO-8601 instant (inclusive; naive = UTC), on the same time as `since`. Pair with `since` to read a closed window — 'what happened on Monday' by default, 'what was saved on Monday' with time_basis 'added' — instead of paging back from now.",
           ),
+        // An empty string is read as absent, as `cursor: ""` and `since: ""`
+        // already are (src/requests.ts). The preprocess keeps the advertised
+        // JSON Schema a plain two-value enum (test/list-recent-time-basis.test.ts).
         time_basis: z
-          .enum(["event", "added"])
-          .optional()
+          .preprocess(
+            (v) => (v === "" ? undefined : v),
+            z.enum(["event", "added"]).optional(),
+          )
           .describe(
-            "Which time orders the feed and which time `since`, `until` and `cursor` read. 'event' (default): when the remembered thing happened — occurred_at when the write gave one, otherwise created_at; use it for 'what happened since X'. 'added': when the entry was saved to memory (created_at), whatever date it is about; use it for 'what was saved or added to memory since X' — a note saved yesterday about a meeting in May is in yesterday's window only with 'added'. A cursor continues only the time_basis it was returned under: pass the same time_basis with it.",
+            "Which time orders the feed and which time `since`, `until` and `cursor` read. 'event' (default): the entry's own date (occurred_at) when it has one, otherwise when it was saved; use it for 'what happened since X'. 'added': when the entry was saved to memory (created_at); use it for 'what was saved or added since X'. The two differ only for entries that carry their own date: imports and API/SDK writes that passed occurred_at. Memories saved with memory_write have none, so for them both give the same answer. Example: an import made yesterday of a note dated May is in yesterday's window only with 'added'. A cursor continues only the time_basis it was returned under: pass the same time_basis with it.",
           ),
         exclude_author: z
           .string()
@@ -1577,7 +1582,7 @@ export function registerMemoryTools(
           .nullable()
           .optional()
           .describe(
-            "Pass back as cursor for the next (older) page; null = listing complete. Absent when the service sent a continuation token this client will not pass on; the text then says the token could not be displayed.",
+            "Pass back as cursor for the next (older) page, with the same time_basis as this call; null = listing complete. Absent when the service sent a continuation token this client will not pass on; the text then says the token could not be displayed.",
           ),
         rooms_not_searched: ROOMS_NOT_SEARCHED_OUTPUT,
       },
@@ -1719,7 +1724,7 @@ export function registerMemoryTools(
         // sub-request fails, which cannot be known while this batch is being
         // sized, so every page keeps room for it (CodeRabbit, PR #108).
         const fits =
-          formatRecentPage(accepted.concat(batch), next).length <=
+          formatRecentPage(accepted.concat(batch), next, time_basis).length <=
           LIST_PAGE_CHAR_BUDGET - LIST_PAGE_EARLY_STOP_NOTE.length;
 
         if (fits) {
@@ -1857,7 +1862,11 @@ export function registerMemoryTools(
               ? ` The given time/author filters still bounded this page.`
               : ``)
           : since && !until && !exclude_author
-            ? `Nothing new in ${where} since your watermark.`
+            ? time_basis === "added"
+              ? `Nothing was saved in ${where} since your watermark.`
+              : `No entries in ${where} are dated at or after your watermark. ` +
+                `Entries saved since then with an earlier date of their own ` +
+                `(imports, API writes) are listed only with time_basis: 'added'.`
             : since || until || exclude_author
               ? `Nothing in ${where} matches within the given time/author filters.`
               : `No memories in ${where} yet.`;
@@ -1909,7 +1918,7 @@ export function registerMemoryTools(
         withEscapeLegendAt(
           MAX_DOMAIN_TAG_LITERAL,
           capResult(
-            formatRecentPage(items, acceptedCursor) +
+            formatRecentPage(items, acceptedCursor, time_basis) +
               (stoppedEarly ? LIST_PAGE_EARLY_STOP_NOTE : ""),
             // Still true, and now only reachable when ONE entry is larger
             // than the whole budget: the case `limit` cannot fix and the

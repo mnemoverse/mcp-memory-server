@@ -255,7 +255,7 @@ describe("memory_list_recent: structuredContent on the zero-result branch", () =
     expect(result.text).toContain("No memories in your own domains yet.");
   });
 
-  it("a watermark with nothing new carries the same shape plus the room it did not cover, with the unchanged 'Nothing new' text", async () => {
+  it("a watermark with nothing new carries the same shape plus the room it did not cover, with the default-basis watermark text", async () => {
     mcp.on(RECENT, { items: [] }).on(ROOMS, [ROOM]);
 
     const result = await mcp.call("memory_list_recent", {
@@ -272,7 +272,9 @@ describe("memory_list_recent: structuredContent on the zero-result branch", () =
         note: expect.stringContaining('domain="xroom:room_01ABC"'),
       },
     });
-    expect(result.text).toContain("Nothing new in your own domains since your watermark.");
+    expect(result.text).toContain(
+      "No entries in your own domains are dated at or after your watermark.",
+    );
   });
 });
 

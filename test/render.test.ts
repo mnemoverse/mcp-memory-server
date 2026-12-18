@@ -126,6 +126,16 @@ describe("formatRecentItem / formatRecentPage", () => {
     expect(page).toContain("More older entries exist — pass cursor: abc123");
   });
 
+  it("a page listed under time_basis 'added' names the basis next to the cursor (core#991)", () => {
+    const item = [{ atom_id: ID, content: "a", created_at: "2026-08-02T10:00:00Z" }];
+    expect(formatRecentPage(item, "abc123", "added")).toContain(
+      "More older entries exist — pass cursor: abc123 with time_basis: 'added'",
+    );
+    // The default basis continues with the bare cursor, so the hint stays bare.
+    expect(formatRecentPage(item, "abc123", "event")).not.toContain("time_basis");
+    expect(formatRecentPage(item, "abc123")).not.toContain("time_basis");
+  });
+
   it("page without next_cursor says the feed is complete", () => {
     const page = formatRecentPage(
       [{ atom_id: ID, content: "a", created_at: "2026-08-02T10:00:00Z" }],

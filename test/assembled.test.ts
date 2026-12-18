@@ -198,7 +198,11 @@ const HEADS: readonly (readonly [string, RegExp])[] = [
   ],
   ["first contact", /Your long-term memory is empty/],
   ["filtered read", /matches within the given time\/author filters\./],
-  ["feed with a watermark", /^Nothing new in .* since your watermark\./m],
+  // Two watermark heads since time_basis (core#991): under the default basis
+  // the feed reads each entry's own date, so "nothing new" would be false for
+  // an import saved after the watermark with an earlier date.
+  ["feed with a watermark", /^No entries in .* are dated at or after your watermark\./m],
+  ["feed with a watermark, added basis", /^Nothing was saved in .* since your watermark\./m],
   ["feed with no watermark", /^No memories in .* yet\./m],
   ["feed continuation past a cursor", /^Nothing further in .* past this cursor/m],
 ];
@@ -758,7 +762,11 @@ const SITUATIONS: readonly Situation[] = [
       // The scope is IN the sentence. This is the exact call from the incident,
       // and "Nothing new since your watermark." — with no scope in it — is what
       // it used to answer, for a room whose write had landed correctly.
-      expect(text).toBe("Nothing new in that room since your watermark.");
+      expect(text).toBe(
+        "No entries in that room are dated at or after your watermark. " +
+          "Entries saved since then with an earlier date of their own " +
+          "(imports, API writes) are listed only with time_basis: 'added'.",
+      );
       // The room's own NAME is deliberately not printed: the address is already
       // in the caller's hand, and the name belongs to another principal.
       expect(text).not.toContain("me-and-olya");
@@ -1027,7 +1035,7 @@ const SITUATIONS: readonly Situation[] = [
     routes: { [RECENT]: { items: [] }, [STATS]: { domains: ["engineering"] } },
     bounds: { surface: "empty-read", searched: "marketing", mustNotProbe: [ROOMS] },
     meaning(text) {
-      expect(text).toContain('Nothing new in "marketing" since your watermark.');
+      expect(text).toContain('No entries in "marketing" are dated at or after your watermark.');
       expect(text).toMatch(/that watermark is in the FUTURE/);
       expect(text).toContain("No store of your own has that exact name.");
       // Two independent faults, each named once, in the order a reader can act

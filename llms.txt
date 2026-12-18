@@ -41,9 +41,9 @@ List the newest memories first — no search query. Resuming after a break or ca
 
 Parameters:
 - domain (string, optional): e.g. a room address "xroom:...".
-- since (ISO-8601 string, optional): only entries at/after this instant (inclusive; naive = UTC), on the time time_basis names. As a novelty watermark ("what is new since I last looked?") pass time_basis "added".
+- since (ISO-8601 string, optional): only entries at/after this instant (inclusive; naive = UTC), on the time time_basis names. For "what is new since I last looked?" pass time_basis "added".
 - until (ISO-8601 string, optional): only entries at/before this instant (inclusive), on the same time — pair with since to read a closed window.
-- time_basis (string, optional): "event" (default) or "added". Which time orders the feed and which time since, until and cursor read. "event": when the remembered thing happened (occurred_at when the write gave one, otherwise created_at), for "what happened since X". "added": when the entry was saved (created_at), for "what was saved or added to memory since X" — a note saved yesterday about a meeting in May is in yesterday's window only with "added". Reuse a cursor with the same time_basis.
+- time_basis (string, optional): "event" (default) or "added". Which time orders the feed and which time since, until and cursor read. "event": the entry's own date (occurred_at) when it has one, otherwise when it was saved, for "what happened since X". "added": when the entry was saved (created_at), for "what was saved or added since X". The two differ only for entries that carry their own date: imports and API/SDK writes that passed occurred_at; memories saved with memory_write have none, so for them both agree. Example: an import made yesterday of a note dated May is in yesterday's window only with "added". Reuse a cursor with the same time_basis.
 - exclude_author (string, optional): drop entries written by this author principal — same caveat as on memory_read: results never show a principal, so a guess like "me" filters nothing.
 - limit (integer, optional, default 20): page size, 1-100.
 - cursor (string, optional): opaque cursor from the previous page — stable paging, no skips or duplicates. Pass the same time_basis as the call that returned it.
