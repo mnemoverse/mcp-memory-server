@@ -31,9 +31,11 @@ name: release
 #      version immediately (#98); its daily cron is the fallback.
 #  12. In its own job (notify-consumers), after the release job succeeded: a
 #      WORKFLOW dispatch of each consumer's surface-bump contour, on its main,
-#      with inputs.version (today mnemoverse/ai-sdk surface-bump.yml). The
-#      consumer then checks the tag, the GitHub Release and provenance, bumps,
-#      tests and releases; its schedule is the fallback.
+#      with inputs.version (today mnemoverse/ai-sdk and
+#      mnemoverse/mnemoverse-mcp-remote, both surface-bump.yml). The consumer
+#      then checks the tag, the GitHub Release and provenance, bumps and tests;
+#      ai-sdk releases by itself, the connector opens a pull request that a
+#      person merges. Its schedule is the fallback.
 #
 # Why OIDC instead of a PAT:
 # The GitHub OIDC provider issues a short-lived JWT that the MCP Registry trusts on the basis
@@ -60,7 +62,8 @@ name: release
 # only ask consumers to run a workflow they already have):
 #   - CONSUMER_DISPATCH_TOKEN (optional) — fine-grained PAT or GitHub App with
 #                 "Actions: read and write" on each consumer repository in step
-#                 12 (mnemoverse/ai-sdk) and NOTHING else. Never Contents: a
+#                 12 (mnemoverse/ai-sdk and mnemoverse/mnemoverse-mcp-remote)
+#                 and NOTHING else. Never Contents: a
 #                 token that can write contents on a consumer can push commits
 #                 and release tags there, and a pushed tag publishes that
 #                 consumer's package. Not the docs token either. Missing token
@@ -560,8 +563,9 @@ jobs:
           fi
 
   # ---------------------------------------------------------------------------
-  # Step 12: start each consumer's surface-bump contour (mnemoverse/ai-sdk
-  # docs/AUTO-UPDATE-CONTOUR.md). Only after the release job succeeded, so npm
+  # Step 12: start each consumer's surface-bump contour (mnemoverse/ai-sdk,
+  # docs/AUTO-UPDATE-CONTOUR.md; mnemoverse/mnemoverse-mcp-remote, which stops
+  # at a pull request). Only after the release job succeeded, so npm
   # serves the version and its GitHub Release exists: the consumer checks both
   # (tag on main, Release) before it bumps, since an npm token alone can make
   # neither.
@@ -600,7 +604,7 @@ jobs:
           fi
           VERSION="${TAG#v}"
           # One "owner/repo:contour-workflow-file" per consumer.
-          for CONSUMER in mnemoverse/ai-sdk:surface-bump.yml; do
+          for CONSUMER in mnemoverse/ai-sdk:surface-bump.yml mnemoverse/mnemoverse-mcp-remote:surface-bump.yml; do
             REPO="${CONSUMER%%:*}"
             WORKFLOW="${CONSUMER#*:}"
             if gh api -X POST "repos/$REPO/actions/workflows/$WORKFLOW/dispatches" \
