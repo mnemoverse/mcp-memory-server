@@ -416,16 +416,45 @@ const SUPERSEDES_MAX_ITEMS = 32;
  *  (OD-7), so there is no format to check, only inline safety. */
 const MAX_ID_CHARS = 200;
 
-/** Longest `concept` the memory service accepts on POST /memory/recent
- * (mnemoverse-core#1013). A literal, not CORE_LIMITS: that file is generated
- * from the deployed OpenAPI contract and takes this field with the next
- * `limits:refresh` after core ships it. */
-const RECENT_CONCEPT_MAX_CHARS = 200;
+/** Longest `concept` the memory service accepts as a filter, on
+ * POST /memory/recent (mnemoverse-core#1013) and on POST /memory/read
+ * (mnemoverse-core#1020, same validation). A literal, not CORE_LIMITS: that
+ * file is generated from the deployed OpenAPI contract and takes this field
+ * with the next `limits:refresh` after core ships it. */
+const CONCEPT_FILTER_MAX_CHARS = 200;
 
 /** A string made only of what Python's `str.strip()` removes (`str.isspace()`),
  * the test core applies to `concept` (CodeRabbit, PR #272). */
 const PYTHON_WHITESPACE_ONLY =
   /^[\t\n\v\f\r\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]*$/;
+
+/**
+ * The optional `concept` filter, one definition for memory_list_recent and
+ * memory_read: core validates both the same way (core#1013, core#1020), so the
+ * two schemas refuse the same values before any request is made. Only the
+ * description differs per tool.
+ */
+function conceptFilterField(description: string) {
+  return (
+    z
+      .string()
+      // CODE-POINT length, as memory_graph's seeds: `.max()` counts UTF-16
+      // units, and core's bound counts characters (Copilot, PR #272).
+      .refine((v) => [...v].length <= CONCEPT_FILTER_MAX_CHARS, {
+        message: `must be at most ${CONCEPT_FILTER_MAX_CHARS} characters`,
+      })
+      // Core's rule is Python's `str.strip()`, whose whitespace set is not
+      // JS `trim()`'s: it adds U+001C–U+001F and U+0085 and leaves U+FEFF.
+      .refine((v) => !PYTHON_WHITESPACE_ONLY.test(v), {
+        message: "concept must not be empty or whitespace-only",
+      })
+      .refine((v) => !v.includes("\u0000"), {
+        message: "concept must not contain a NUL character",
+      })
+      .optional()
+      .describe(description)
+  );
+}
 
 /**
  * The memory-item shape shared by memory_read's `outputSchema` and
@@ -1197,6 +1226,9 @@ export function registerMemoryTools(
               " memories eligible to appear under normal ranking and top_k; it is" +
               " not a promise of the complete history.",
           ),
+        concept: conceptFilterField(
+          "Only memories that carry this concept (at most 200 characters), matched exactly, case included: pass one the way an entry shows it, without the quotes. Combines with domain, since, until and the other filters. Approximate: a rare concept can return fewer than top_k, or none. For every entry that carries a concept, use memory_list_recent with concept.",
+        ),
       },
       // Item shape is MEMORY_ITEM_OUTPUT (above), shared with
       // memory_list_recent's outputSchema as of S5; see that constant's
@@ -1233,6 +1265,7 @@ export function registerMemoryTools(
       exclude_author,
       diversity,
       include_history,
+      concept,
     }) => {
       // ONE value, used for the request AND for every decision about it.
       //
@@ -1268,6 +1301,7 @@ export function registerMemoryTools(
             exclude_author,
             diversity,
             include_history,
+            concept,
           }),
         ),
       });
@@ -1285,6 +1319,43 @@ export function registerMemoryTools(
           "The search result",
           "a list of matches",
           "nothing matched",
+        );
+      }
+
+      if (items.length === 0 && concept) {
+        // A concept narrows the matches to the ones that carry it (core#1020),
+        // so an empty result is about that label, not about the store or the
+        // query: no first-contact greeting, no broaden hint. The filter rides
+        // a bounded search walk, so a rare concept can be missed; the feed
+        // filtered by the same concept is the complete view, and the answer
+        // says so. Wrapped as memory_list_recent's empty concept page is: the
+        // domain legend inside, the concept's outside (it has its own literal
+        // cap), and the legend is added once. No capResult: the concept
+        // literal is bounded by RECENT_CONCEPT_LITERAL_MAX and the scope note
+        // by its own caps (pinned against MAX_RESULT_CHARS in
+        // test/read-concept.test.ts).
+        const scope = await probeScope(searched);
+        const scopeNote = readScopeNote(scope);
+        const head =
+          `No match in ${scopeLabel(searched)} carried the concept ` +
+          `${conceptLiteral(concept)}` +
+          (since || until || exclude_author
+            ? ` within the given time/author filters`
+            : ``) +
+          `. A concept matches exactly, case included, and on a search it is ` +
+          `approximate: a rare one can be missed. For every entry that carries ` +
+          `it, use memory_list_recent with the same concept` +
+          (searched ? ` and domain.` : `.`);
+        return structured(
+          withEscapeLegendAt(
+            RECENT_CONCEPT_LITERAL_MAX,
+            withDomainEscapeLegend(
+              head + futureSinceNote(since, Date.now()) + scopeNote,
+              searched,
+            ),
+            concept,
+          ),
+          { items: [], ...roomsNotSearchedField(scope, "memory_read") },
         );
       }
 
@@ -1572,25 +1643,9 @@ export function registerMemoryTools(
           .describe(
             "Which time orders the feed and which time `since`, `until` and `cursor` read. 'event' (default): the entry's own date (occurred_at) when it has one, otherwise when it was saved; use it for 'what happened since X'. 'added': when the entry was saved to memory (created_at); use it for 'what was saved or added since X'. The two differ only for entries that carry their own date: imports and API/SDK writes that passed occurred_at. Memories saved with memory_write have none, so for them both give the same answer. Example: an import made yesterday of a note dated May is in yesterday's window only with 'added'. A cursor continues only the time_basis it was returned under: pass the same time_basis with it.",
           ),
-        concept: z
-          .string()
-          // CODE-POINT length, as memory_graph's seeds: `.max()` counts UTF-16
-          // units, and core's bound counts characters (Copilot, PR #272).
-          .refine((v) => [...v].length <= RECENT_CONCEPT_MAX_CHARS, {
-            message: `must be at most ${RECENT_CONCEPT_MAX_CHARS} characters`,
-          })
-          // Core's rule is Python's `str.strip()`, whose whitespace set is not
-          // JS `trim()`'s: it adds U+001C–U+001F and U+0085 and leaves U+FEFF.
-          .refine((v) => !PYTHON_WHITESPACE_ONLY.test(v), {
-            message: "concept must not be empty or whitespace-only",
-          })
-          .refine((v) => !v.includes("\u0000"), {
-            message: "concept must not contain a NUL character",
-          })
-          .optional()
-          .describe(
-            "Only entries that carry this concept (at most 200 characters), matched exactly against the concepts shown on each entry: each entry prints its concepts as quoted literals, and you pass one without the quotes, spelled the way it shows ('Deploy' does not match 'deploy'). Combines with domain, since, until and time_basis. A cursor does not carry it: send the same concept with each page's cursor. Omit it for the unfiltered feed.",
-          ),
+        concept: conceptFilterField(
+          "Only entries that carry this concept (at most 200 characters), matched exactly against the concepts shown on each entry: each entry prints its concepts as quoted literals, and you pass one without the quotes, spelled the way it shows ('Deploy' does not match 'deploy'). Combines with domain, since, until and time_basis. A cursor does not carry it: send the same concept with each page's cursor. Omit it for the unfiltered feed.",
+        ),
         exclude_author: z
           .string()
           .max(200)
