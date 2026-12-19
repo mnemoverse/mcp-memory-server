@@ -87,6 +87,7 @@ describe("memory_list_recent: tools/list carries the output schema", () => {
     const itemSchema = schema.properties?.items?.items;
     expect(Object.keys(itemSchema?.properties ?? {}).sort()).toEqual([
       "author",
+      "concepts",
       "content",
       "created_at",
       "domain",

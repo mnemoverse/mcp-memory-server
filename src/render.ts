@@ -262,9 +262,45 @@ export function formatDateTag(createdAt?: string): string {
   return ` · ${iso.slice(0, 10)} ${iso.slice(11, 16)}Z`;
 }
 
+/** The string concepts of an item: the ones an entry can show and the ones the
+ *  structured item carries. A non-string value is no concept. */
+export function itemConcepts(concepts: unknown): string[] {
+  return Array.isArray(concepts)
+    ? concepts.filter((c): c is string => typeof c === "string")
+    : [];
+}
+
+/** One concept as an entry prints it: the exact literal (src/names.ts), so a
+ *  concept that itself contains ", " is one quoted item and not two, and an
+ *  invisible or bidi character shows as an escape. A concept too long to print
+ *  within the cap is not printed under another spelling: it is marked, since
+ *  the structured item still carries it. */
+function printedConcept(concept: string): string {
+  return (
+    exactLiteral(concept, RECENT_CONCEPT_LITERAL_MAX)?.literal ??
+    "(concept cannot be printed exactly)"
+  );
+}
+
+/** True when an item's concepts include one that prints with an escape, so the
+ *  page needs the escape legend. Under the same cap printedConcept uses. */
+export function conceptsNeedLegend(items: readonly { concepts?: unknown }[]): boolean {
+  return items.some((it) =>
+    itemConcepts(it?.concepts).some(
+      (c) => exactLiteral(c, RECENT_CONCEPT_LITERAL_MAX)?.escaped === true,
+    ),
+  );
+}
+
+/** ` ("a", "b")` after the content, or "" when the entry has none. */
+function conceptsTag(concepts: unknown): string {
+  const list = itemConcepts(concepts);
+  return list.length > 0 ? ` (${list.map(printedConcept).join(", ")})` : "";
+}
+
 /**
  * One memory_read result line:
- * `N. content (concepts) @"domain" [by X] · 2026-08-01 21:04Z\n   id: <uuid>`
+ * `N. content ("concept", "concept") @"domain" [by X] · 2026-08-01 21:04Z\n   id: <uuid>`
  *
  * The id sits on its own indented line: full-width (feedback needs the
  * EXACT id, truncation would break it) without crowding the content line a
@@ -294,10 +330,7 @@ export function formatDateTag(createdAt?: string): string {
  */
 export function formatReadItem(item: ReadItem, index: number): string {
   const content = item?.content ?? "(empty)";
-  const concepts =
-    Array.isArray(item?.concepts) && item.concepts.length > 0
-      ? ` (${item.concepts.join(", ")})`
-      : "";
+  const concepts = conceptsTag(item?.concepts);
   const head = `${index + 1}. ${content}${concepts}${formatDomainTag(
     item?.domain,
   )}${formatAuthorTag(item?.provenance)}${formatDateTag(item?.created_at)}`;
@@ -358,13 +391,18 @@ export function structuredItem(item: ReadItem): {
   domain: string;
   created_at?: string;
   author?: string;
+  concepts?: string[];
 } {
   const author = authorName(item.provenance);
   const created = utcInstant(item.created_at);
+  const concepts = itemConcepts(item.concepts);
   return {
     memory_id: item.atom_id as string,
     content: item.content as string,
     domain: item.domain as string,
+    // Carried exactly as stored, and only when there are some: the text's
+    // quoted literals are one rendering of this array (#273).
+    ...(concepts.length > 0 ? { concepts } : {}),
     // The rule the text already applies through formatDateTag: a value that
     // does not parse as a date is no creation instant, whatever its type, and
     // the field promises a UTC ISO-8601 instant. A value that states its
@@ -382,10 +420,7 @@ export function structuredItem(item: ReadItem): {
  */
 export function formatRecentItem(item: RecentItem, index: number): string {
   const content = item?.content ?? "(empty)";
-  const concepts =
-    Array.isArray(item?.concepts) && item.concepts.length > 0
-      ? ` (${item.concepts.join(", ")})`
-      : "";
+  const concepts = conceptsTag(item?.concepts);
   const date = formatDateTag(item?.created_at).replace(/^ · /, "");
   const head = `${index + 1}. ${date ? `[${date}] ` : ""}${content}${concepts}${formatDomainTag(
     item?.domain,
