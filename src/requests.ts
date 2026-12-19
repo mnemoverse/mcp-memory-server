@@ -47,6 +47,7 @@ export interface ReadArgs {
   exclude_author?: string;
   diversity?: number;
   include_history?: boolean;
+  concept?: string;
 }
 
 export interface RecentArgs {
@@ -133,6 +134,10 @@ export function readRequestBody(a: ReadArgs): Record<string, unknown> {
     ...(typeof a.include_history === "boolean"
       ? { include_history: a.include_history }
       : {}),
+    // Sent only when the caller passed one (core#1020), so every body for a
+    // caller that never passes it stays byte-identical; core compares it
+    // exactly, so it goes through untouched, as on memory_list_recent.
+    ...(a.concept ? { concept: a.concept } : {}),
   };
 }
 

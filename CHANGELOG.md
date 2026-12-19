@@ -56,6 +56,26 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+### Added
+
+- **`memory_read` takes `concept`: only matches that carry that concept.**
+  The memory service filters its search by it since mnemoverse-core#1020. It
+  is validated as on `memory_list_recent` (one shared schema): at most 200
+  characters, counted in code points; a blank value (whitespace as the memory
+  service counts it) or one with a NUL is refused before any request is made;
+  it is matched exactly, case included, never normalised. It combines with
+  `domain`, `since`, `until` and the other filters, and it is sent only when
+  passed, so a call without it sends the same request as before. The filter
+  is **approximate**: it rides a bounded search walk, so a rare concept can
+  return fewer than `top_k` matches, or none; the parameter description says
+  so, and the complete view is `memory_list_recent` with `concept`. An empty
+  result under a concept names it ("No match in … carried the concept "x".")
+  and points at `memory_list_recent` with the same concept (and domain, when
+  one was searched). Toward #260: this is its item 2.
+  **Needs a memory service with mnemoverse-core#1020.** An older one ignores
+  `concept` and answers with an unfiltered search, without marking it as
+  unfiltered.
+
 ## [0.20.0] — 2026-12-18
 
 Minor: one optional parameter is added. No tool, no existing parameter and no
