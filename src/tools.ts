@@ -19,6 +19,8 @@ import {
   formatDateTag,
   formatReadItem,
   conceptLiteral,
+  conceptsNeedLegend,
+  itemConcepts,
   formatRecentPage,
   RECENT_CONCEPT_LITERAL_MAX,
   rawAuthorName,
@@ -478,6 +480,12 @@ const MEMORY_ITEM_OUTPUT = {
     .describe("Identifier needed to rate or manage this saved memory."),
   content: z.string().describe("Stored memory content."),
   domain: z.string().describe("User-defined memory namespace or domain."),
+  concepts: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "The concepts stored with this memory, exactly as stored; absent when it has none. The text prints each as a quoted literal, so one that contains a comma is one concept.",
+    ),
   created_at: z
     .string()
     .optional()
@@ -1219,7 +1227,7 @@ export function registerMemoryTools(
               " not a promise of the complete history.",
           ),
         concept: conceptFilterField(
-          "Only memories that carry this concept (at most 200 characters), matched exactly, case included: pass one the way an entry shows it. Combines with domain, since, until and the other filters. Approximate: a rare concept can return fewer than top_k, or none. For every entry that carries a concept, use memory_list_recent with concept.",
+          "Only memories that carry this concept (at most 200 characters), matched exactly, case included: pass one the way an entry shows it, without the quotes. Combines with domain, since, until and the other filters. Approximate: a rare concept can return fewer than top_k, or none. For every entry that carries a concept, use memory_list_recent with concept.",
         ),
       },
       // Item shape is MEMORY_ITEM_OUTPUT (above), shared with
@@ -1500,11 +1508,24 @@ export function registerMemoryTools(
         ...items.map((it) => it?.domain),
         ...items.map((it) => rawAuthorName(it?.provenance)),
       ];
+      // Each printed concept is an exact literal, so one with an invisible
+      // character brings the legend too (#273). Judged under the concept cap,
+      // like the feed's `concept` filter, in a second call: the legend is
+      // added once, whichever call needs it first.
+      const conceptsEscaped = conceptsNeedLegend(items);
       return structured(
         withEscapeLegendAt(
-          MAX_DOMAIN_TAG_LITERAL,
-          capResult(text, undefined, capTail(roomNote, legendNames)) + roomNote,
-          ...legendNames,
+          RECENT_CONCEPT_LITERAL_MAX,
+          withEscapeLegendAt(
+            MAX_DOMAIN_TAG_LITERAL,
+            capResult(
+              text,
+              undefined,
+              capTail(roomNote, legendNames, conceptsEscaped),
+            ) + roomNote,
+            ...legendNames,
+          ),
+          ...items.flatMap((it) => itemConcepts(it?.concepts)),
         ),
         {
           items: items.map(structuredReadItem),
@@ -1623,7 +1644,7 @@ export function registerMemoryTools(
             "Which time orders the feed and which time `since`, `until` and `cursor` read. 'event' (default): the entry's own date (occurred_at) when it has one, otherwise when it was saved; use it for 'what happened since X'. 'added': when the entry was saved to memory (created_at); use it for 'what was saved or added since X'. The two differ only for entries that carry their own date: imports and API/SDK writes that passed occurred_at. Memories saved with memory_write have none, so for them both give the same answer. Example: an import made yesterday of a note dated May is in yesterday's window only with 'added'. A cursor continues only the time_basis it was returned under: pass the same time_basis with it.",
           ),
         concept: conceptFilterField(
-          "Only entries that carry this concept (at most 200 characters), matched exactly against the concepts shown on each entry: pass one the way an entry shows it ('Deploy' does not match 'deploy'). Combines with domain, since, until and time_basis. A cursor does not carry it: send the same concept with each page's cursor. Omit it for the unfiltered feed.",
+          "Only entries that carry this concept (at most 200 characters), matched exactly against the concepts shown on each entry: each entry prints its concepts as quoted literals, and you pass one without the quotes, spelled the way it shows ('Deploy' does not match 'deploy'). Combines with domain, since, until and time_basis. A cursor does not carry it: send the same concept with each page's cursor. Omit it for the unfiltered feed.",
         ),
         exclude_author: z
           .string()
@@ -1831,7 +1852,11 @@ export function registerMemoryTools(
         // this check, so its length is reserved here too (CodeRabbit, PR #272).
         const fits =
           formatRecentPage(accepted.concat(batch), next, time_basis, concept).length <=
-          LIST_PAGE_CHAR_BUDGET - LIST_PAGE_EARLY_STOP_NOTE.length - conceptLegendReserve;
+          LIST_PAGE_CHAR_BUDGET -
+            LIST_PAGE_EARLY_STOP_NOTE.length -
+            (conceptLegendReserve > 0 || conceptsNeedLegend(accepted.concat(batch))
+              ? DOMAIN_ESCAPE_LEGEND.length
+              : 0);
 
         if (fits) {
           accepted.push(...batch);
@@ -2058,12 +2083,13 @@ export function registerMemoryTools(
               capTail(
                 roomNote,
                 legendNames,
-                conceptLegendReserve > 0,
+                conceptLegendReserve > 0 || conceptsNeedLegend(items),
               ),
             ) + roomNote,
             ...legendNames,
           ),
           concept,
+          ...items.flatMap((it) => itemConcepts(it?.concepts)),
         ),
         {
           items: items.map(structuredItem),

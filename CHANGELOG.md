@@ -56,6 +56,14 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+## [0.21.0] — 2026-12-19
+
+Minor: `memory_read` gains one optional parameter, and the structured item of
+`memory_read` and `memory_list_recent` gains one optional field. No tool, no
+existing parameter and no annotation is removed, renamed or retyped; a call
+that does not pass `concept` sends the same request as before. The text of
+every entry that has concepts changes: each concept is now printed quoted.
+
 ### Added
 
 - **`memory_read` takes `concept`: only matches that carry that concept.**
@@ -75,6 +83,25 @@ git history and the GitHub releases are the record.
   **Needs a memory service with mnemoverse-core#1020.** An older one ignores
   `concept` and answers with an unfiltered search, without marking it as
   unfiltered.
+
+### Changed
+
+- **Every entry prints each concept as a quoted literal, so a concept that
+  contains ", " is no longer read as two (#273).** On `memory_read` and
+  `memory_list_recent` the list after the content was `(Deploy, new york)`; it is
+  now `("Deploy", "new york")`: each concept is a JSON string literal, the same
+  exact rendering a domain name already gets, with invisible and bidirectional
+  characters shown as `\uXXXX` escapes. A stored concept `new york, usa` prints
+  as `("new york, usa")`, one item, where it used to print as two. When any
+  printed concept carries an escape, the page ends with the existing escape
+  legend, once. An entry with no concepts prints no list, as before. This changes
+  the text of every entry that has concepts. `memory_list_recent`'s `concept`
+  description now says that entries print concepts quoted and that the value is
+  passed without the quotes.
+- **`concepts` joins the structured item of `memory_read` and
+  `memory_list_recent`:** an optional array of strings, exactly as stored, absent
+  when the entry has none. This adds a field to both tools' `outputSchema`
+  (add-only); nothing is removed or renamed.
 
 ## [0.20.0] — 2026-12-18
 

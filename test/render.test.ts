@@ -58,7 +58,7 @@ describe("formatReadItem", () => {
       },
       0,
     );
-    expect(line).toContain("1. Retry with backoff fixed it (retry, backoff)");
+    expect(line).toContain('1. Retry with backoff fixed it ("retry", "backoff")');
     expect(line).toContain('[by "codex" · external]');
     expect(line).toContain("· 2026-08-01 21:04Z");
     expect(line).toContain(`id: ${ID}`); // full, untruncated — feedback needs it
