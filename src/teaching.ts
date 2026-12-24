@@ -44,9 +44,18 @@ import type { ReadScope, RoomScope } from "./scope.js";
  * were dropped: the room rule itself
  * and "write a fresh one" are kept verbatim, and the fact that deletion is not
  * a tool stays stated in memory_read's description and in the README.
+ *
+ * Supersede in rooms (RC1, owner 2026-12-24): one clause says what
+ * `supersedes` does ("marks the old one outdated"), since it now works in a
+ * shared room as well. The two recipes (a mistaken mark undone by a new
+ * supersede of the current version, with the reason in the text; one concept
+ * per stream for the current state) do not fit under the cap and are carried
+ * by the `supersedes` description. To make room, "kept" and the effect of a
+ * rating ("which reorders later reads", stated in memory_feedback's own
+ * description) went.
  */
 export const SERVER_INSTRUCTIONS =
-  "Long-term memory kept across sessions and AI tools on this account. memory_read searches earlier preferences, decisions and project context when an answer may depend on them. memory_write saves a durable fact, preference or decision. memory_list_recent is newest-first; memory_stats shows counts and domains; memory_feedback records which recalled memories helped an answer, which reorders later reads; memory_graph shows links. Shared rooms are SEPARATE stores: to read one, pass its address as domain; unscoped reads never cover rooms. To correct a memory, write a fresh one. vault_list names secrets by alias, never values. Never store passwords, API keys, payment data, MFA codes, government IDs, or health records. The setup_memory prompt explains memory rules for CLAUDE.md or AGENTS.md.";
+  "Long-term memory across sessions and AI tools on this account. memory_read searches earlier preferences, decisions and project context when an answer may depend on them. memory_write saves a durable fact, preference or decision. memory_list_recent is newest-first; memory_stats shows counts and domains; memory_feedback records which recalled memories helped an answer; memory_graph shows links. Shared rooms are SEPARATE stores: to read one, pass its address as domain; unscoped reads never cover rooms. To correct a memory, write a fresh one; supersedes marks the old one outdated. vault_list names secrets by alias, never values. Never store passwords, API keys, payment data, MFA codes, government IDs, or health records. The setup_memory prompt explains memory rules for CLAUDE.md or AGENTS.md.";
 
 /** The pre-existing zero-result message — kept as the fail-open fallback. */
 export const NO_MATCH_MESSAGE = "No memories found for this query.";

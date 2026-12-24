@@ -56,6 +56,62 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+Minor, for the memory service that marks memories in shared rooms as outdated:
+`memory_history` gains one optional parameter (`domain`), and its revision
+gains one optional field (`author`). A call that does not pass `domain` sends
+the same request as before. The texts about `supersedes` change: in a shared
+room it now works where the service switched it on, and nothing it does is a
+replacement.
+
+### Added
+
+- **`memory_history` takes `domain`: the history of a memory in a shared
+  room.** Pass the room's address; it goes in the query of
+  `GET /memory/atoms/{id}/chain`, exactly as given, and only when given. A
+  member reads the room memory's whole chain; anyone else, and a memory
+  service from before room history (which ignores the parameter and looks in
+  the caller's own memory), answers 404, and the error says which those are.
+  A value that cannot go into a URL is refused before any request.
+- **Each revision names the agent that wrote it,** when the service recorded
+  one: `[by "<agent>"]` on the entry and `author` in `structuredContent`, as on
+  a read. In a room the revisions can come from different members. Never the
+  human principal.
+
+### Changed
+
+- **`supersedes` in a shared room.** Its description no longer says "Not
+  supported in shared rooms": any member who can write in a room can mark any
+  of its memories, and a service that has not switched this on for the room
+  refuses the write and stores nothing. The description also says that the
+  marked memories stay readable, how a mistaken mark is undone (write the text
+  that should stand, with the current version's id in `supersedes` and the
+  reason in the text), and how to keep a current state (one concept per
+  stream; `memory_list_recent` with that concept, `time_basis: "added"` and
+  `limit: 1`).
+- **The 400 for `supersedes` in a room** now says that the service has not
+  switched it on for this room (true of a service from before it as well) and
+  that the correction can be written without `supersedes`. It used to say that
+  replacing is not supported in rooms.
+- **A 404 for a `supersedes` target** says the memory was not found where the
+  write went, your own memory or the room passed as `domain`; a **409
+  `device_entry`** says the room device protocol wrote it, so it cannot be
+  marked; a **409 for a memory already marked** names the memory that
+  superseded it, points at `memory_history` for the current version, and says
+  how a mistaken mark is undone.
+- **An exact duplicate in a room** no longer says "a room entry cannot be
+  replaced": the way out names `supersedes`, as in a domain of your own.
+- **"Marked as outdated", not "replaced".** The write answer reads
+  `Marked as outdated (superseded, still readable): <ids>` (it read
+  `Replaced: <ids>`), and the descriptions of `memory_write`'s `superseded`,
+  the `memory_read` tool and `memory_history` say "superseded" and "marked as
+  outdated" (`include_history` and the read and feed items have said so since
+  0.23.0). `memory_read` adds that a shared room never hides a superseded
+  memory. `memory_history`'s header says "never been superseded".
+- **The server instructions** say what `supersedes` does: "To correct a
+  memory, write a fresh one; supersedes marks the old one outdated." To stay
+  within their 800 characters, "kept" and the effect of a rating went from them
+  (`memory_feedback`'s own description states it).
+
 ## [0.22.0] — 2026-12-24
 
 Minor: one tool is added (`memory_history`), `memory_write` gains one optional

@@ -87,7 +87,8 @@ describe("memory_history: what tools/list says", () => {
       openWorldHint: false,
     });
     expect(tool.inputSchema.required).toEqual(["memory_id"]);
-    expect(Object.keys(tool.inputSchema.properties!)).toEqual(["memory_id"]);
+    // `domain` added with supersede in rooms (RC1, core C3): optional.
+    expect(Object.keys(tool.inputSchema.properties!)).toEqual(["memory_id", "domain"]);
     expect(tool.description!.length).toBeLessThanOrEqual(1024);
     expect(tool.outputSchema!.required).toEqual(["revisions", "dangling", "truncated"]);
   });
@@ -216,7 +217,8 @@ describe("memory_history: a stored text that imitates an entry", () => {
     );
     const r = await history(A);
     expect(r.text.split("\n\n")[0]).toContain(
-      `None of them is current: number 1 (id: ${A}) was replaced by a memory that is no longer available.`,
+      // "was replaced by" until supersede in rooms (RC1).
+      `None of them is current: number 1 (id: ${A}) was superseded by a memory that is no longer available.`,
     );
   });
 });
@@ -224,11 +226,12 @@ describe("memory_history: a stored text that imitates an entry", () => {
 describe("memory_history: a memory with one revision", () => {
   const only = { ...REVISIONS[2], supersedes: undefined };
 
-  it("says it has never been replaced", async () => {
+  // "never been replaced" until supersede in rooms (RC1).
+  it("says it has never been superseded", async () => {
     mcp.on(chain(C), answer({ atom_id: C, revisions: [only] }));
     const r = await history(C);
     expect(r.text.split("\n\n")[0]).toBe(
-      `This memory has never been replaced. Its one revision is number 1 (id: ${C}).`,
+      `This memory has never been superseded. Its one revision is number 1 (id: ${C}).`,
     );
     expect(r.text).toContain("1. The API runs on port 8100");
   });
@@ -241,7 +244,7 @@ describe("memory_history: a memory with one revision", () => {
     ]) {
       mcp.reset().on(chain(A), answer(over));
       const r = await history(A);
-      expect(r.text).not.toContain("never been replaced");
+      expect(r.text).not.toContain("never been superseded");
       expect(r.text).toContain("1 revision of this memory");
     }
   });
@@ -252,7 +255,7 @@ describe("memory_history: a history with a gap", () => {
     mcp.on(chain(A), answer({ revisions: REVISIONS.slice(0, 2), dangling: [C] }));
     const r = await history(A);
     expect(r.text).toContain(
-      `None of them is current: number 2 (id: ${B}) was replaced by a memory that is no longer available.` +
+      `None of them is current: number 2 (id: ${B}) was superseded by a memory that is no longer available.` +
         ` No longer available: ${C}.`,
     );
     expect(r.text).not.toContain("is the current one");
@@ -350,12 +353,16 @@ describe("memory_history: failures", () => {
   const body = (code: string, message: string, details?: unknown) =>
     JSON.stringify({ code, message, requestId: "req_test", retryable: false, details });
 
-  it("404: not in this account, and what that means for a room entry", async () => {
+  // Until supersede in rooms (RC1) this said that a room entry is not found
+  // here either because it cannot be replaced; a room memory has a history
+  // now, read with the room's address as domain.
+  it("404: not in this account, and how to read a room memory's history", async () => {
     mcp.on(chain(A), httpError(404, body("NOT_FOUND", `Atom ${A} not found`)));
     const r = await history(A);
     expect(r.isError).toBe(true);
     expect(r.text).toContain("no memory with this id in this account (404)");
-    expect(r.text).toContain("an entry in a shared room is not found here either");
+    expect(r.text).toContain("For a memory in a shared room, pass the room's address as domain too.");
+    expect(r.text).not.toMatch(/cannot be replaced|\breplac/i);
     // The general 404 blames a room address, which this call does not take.
     expect(r.text).not.toContain("memory_list_rooms");
   });
@@ -399,6 +406,6 @@ describe("memory_history: failures", () => {
     const r = await history(A);
     expect(r.isError).toBe(true);
     expect(r.text).toContain("shape this client does not recognise");
-    expect(r.text).toContain("not evidence that this memory was never replaced");
+    expect(r.text).toContain("not evidence that this memory was never superseded");
   });
 });

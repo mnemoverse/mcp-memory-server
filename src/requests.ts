@@ -194,10 +194,15 @@ export function graphRequestBody(a: GraphArgs): Record<string, unknown> {
  * because a server decodes %2F before it matches a route; "." and "..", which
  * a URL parser removes; and a lone surrogate, which cannot be encoded.
  */
-export function chainPath(id: string): string | undefined {
+export function chainPath(id: string, domain?: string): string | undefined {
   if (id === "" || id === "." || id === ".." || id.includes("/")) return undefined;
   try {
-    return `/memory/atoms/${encodeURIComponent(id)}/chain`;
+    // `domain` (core C3: a shared room's chain) goes in the query, encoded and
+    // otherwise exactly as given, and only when there is one: without it the
+    // path is the one 0.22 sent. A lone surrogate cannot be encoded, here as
+    // in the id.
+    const query = domain ? `?domain=${encodeURIComponent(domain)}` : "";
+    return `/memory/atoms/${encodeURIComponent(id)}/chain${query}`;
   } catch {
     return undefined;
   }

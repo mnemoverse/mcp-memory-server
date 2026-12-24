@@ -27,6 +27,7 @@ import {
   safeInline,
   structuredItem,
   structuredReadItem,
+  type Provenance,
   type ReadItem,
   type RecentItem,
 } from "./render.js";
@@ -428,7 +429,9 @@ function cleanIds(ids: unknown): string[] {
 
 /** One revision as `GET /memory/atoms/{id}/chain` sends it (core:
  *  ChainRevisionSchema). `supersedes` and `superseded_by` are omitted when
- *  empty; there is no provenance and no event date on it. */
+ *  empty. Since core C3 a revision names the agent that wrote it,
+ *  `author_agent_name` and `author_client_env`, each omitted when none was
+ *  recorded; never the principal. There is no event date on it. */
 interface ChainRevision {
   id?: string;
   content?: string;
@@ -438,6 +441,18 @@ interface ChainRevision {
   supersedes?: unknown;
   superseded_by?: string;
   is_head?: boolean;
+  author_agent_name?: unknown;
+  author_client_env?: unknown;
+}
+
+/** A revision's author as the provenance every entry prints from: the agent's
+ *  name, else its client environment, as `rawAuthorName` picks for a read
+ *  item. Undefined when the revision names neither, or names them with a
+ *  value that is not a string. */
+function revisionAuthor(rev: ChainRevision): Provenance | undefined {
+  const agent_name = typeof rev.author_agent_name === "string" ? rev.author_agent_name : undefined;
+  const client_env = typeof rev.author_client_env === "string" ? rev.author_client_env : undefined;
+  return agent_name || client_env ? { agent_name, client_env } : undefined;
 }
 
 /** Longest `concept` the memory service accepts as a filter, on
@@ -859,10 +874,17 @@ export function registerMemoryTools(
           )
           .optional()
           .describe(
-            "Pass the memory_id values of memories this write corrects or replaces." +
-              " Use only for memories you have checked are outdated or wrong; the" +
-              " replaced memories stay recoverable with include_history. Not supported" +
-              " in shared rooms (xroom: domains). 1 to 32 distinct ids.",
+            "The memory_id values of memories this write corrects. They are marked" +
+              " as outdated (superseded) and stay readable: nothing is deleted. Use" +
+              " only for memories you have checked are outdated or wrong. In a shared" +
+              " room any member who can write there can mark any of its memories; a" +
+              " memory service that has not switched this on for the room refuses" +
+              " the write and stores nothing. A mistaken mark is undone the same" +
+              " way: write the text that should stand, with the current version's id" +
+              " in supersedes and the reason in the text. For a current state, give" +
+              " each stream its own concept: memory_list_recent with that concept," +
+              " time_basis 'added' and limit 1 returns its latest entry. 1 to 32" +
+              " distinct ids.",
           ),
         occurred_at: z
           .string()
@@ -926,7 +948,7 @@ export function registerMemoryTools(
           .array(z.string())
           .optional()
           .describe(
-            "The memory_id values this write replaced, in request order. Present only when the write replaced at least one memory.",
+            "The memory_id values this write marked as outdated (superseded; they stay readable), in request order. Present only when the write marked at least one memory.",
           ),
       },
       annotations: {
@@ -1110,9 +1132,11 @@ export function registerMemoryTools(
           `Stored (importance: ${importance}). ID: ${r.atom_id}` +
             // As sent: core's answer to a write does not repeat it.
             (occurred_at ? `\nEvent date sent: ${safeInline(occurred_at)}` : "") +
-            (superseded.length > 0 ? `\nReplaced: ${superseded.join(", ")}` : "") +
+            (superseded.length > 0
+              ? `\nMarked as outdated (superseded, still readable): ${superseded.join(", ")}`
+              : "") +
             (unconfirmed.length > 0
-              ? `\nNot confirmed as replaced: ${unconfirmed.join(", ")}; they may still appear in reads.`
+              ? `\nNot confirmed as marked outdated: ${unconfirmed.join(", ")}; they may still read as current.`
               : ""),
           {
             stored: true,
@@ -1125,9 +1149,9 @@ export function registerMemoryTools(
       // NOT STORED: the outcome first, so it cannot be read as a soft success,
       // then only what the server said. The mechanism and the advice depend on
       // `reason`, and after an exact duplicate also on what else was sent.
-      const nothingReplaced =
+      const nothingMarked =
         supersedes !== undefined
-          ? " Nothing was replaced either: the memories listed in `supersedes` are unchanged."
+          ? " No memory was marked as outdated either: the memories listed in `supersedes` are unchanged."
           : "";
       const refusal = refusalKind(r.reason);
       if (refusal === "exact_duplicate") {
@@ -1148,10 +1172,10 @@ export function registerMemoryTools(
             (notApplied === ""
               ? ". Nothing new was stored, and there is no need to write it again."
               : `. Nothing was changed: this write's ${notApplied} did not apply.` +
-                " To make a change, write the fact in different words" +
-                (inRoom
-                  ? "; a room entry cannot be replaced."
-                  : " and list the ids it replaces in `supersedes`.")),
+                // Rooms too, since supersede works there (RC1): a service that
+                // has not switched it on for the room says so with its 400.
+                " To make a change, write the fact in different words and list the" +
+                " ids it corrects in `supersedes`."),
           // No `importance`: core sends 1, which would read as "entirely new".
           {
             stored: false,
@@ -1176,7 +1200,7 @@ export function registerMemoryTools(
       }[refusal];
       return structured(
         "NOT STORED — nothing was saved." +
-          nothingReplaced +
+          nothingMarked +
           (reasonQuote ? ` Server reason: ${reasonQuote}.` : "") +
           (refusal === "other" || importance === "unknown"
             ? ""
@@ -1198,7 +1222,7 @@ export function registerMemoryTools(
     "memory_read",
     {
       description:
-        "Search long-term memory for user preferences, past decisions, project setup, people, or earlier context. The memory persists across sessions and across every AI tool the user has connected. It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. Returns matches ranked by relevance (or newest-first with order_by: 'recency'); each result carries an id; after the answer, memory_feedback takes these ids to record which memories helped. A correction is a fresh memory_write. Without supersedes it is stored alongside the earlier memory, which stays as it was; with supersedes, the earlier memory is marked replaced, is hidden from reads when the account hides replaced memories, and include_history returns it; memory_history lists every revision of one memory. No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API or with help from support.",
+        "Search long-term memory for user preferences, past decisions, project setup, people, or earlier context. The memory persists across sessions and across every AI tool the user has connected. It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. Returns matches ranked by relevance (or newest-first with order_by: 'recency'); each result carries an id; after the answer, memory_feedback takes these ids to record which memories helped. A correction is a fresh memory_write. Without supersedes it is stored alongside the earlier memory, which stays as it was; with supersedes, the earlier memory is marked as outdated and stays readable: it is hidden from reads only when the account hides superseded memories, never in a shared room, and include_history returns it; memory_history lists every revision of one memory. No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API or with help from support.",
       inputSchema: {
         query: z
           .string()
@@ -3937,7 +3961,7 @@ export function registerMemoryTools(
     "memory_history",
     {
       description:
-        "List every revision of one memory, oldest to newest: what it said before each replacement, when each was saved, and which one is current. Use it when the user asks what a memory said before or when it changed. Takes the memory_id of any of its revisions, as memory_read or memory_list_recent shows it. A replaced memory is kept, not deleted, even when reads hide it. Covers your own memories only: an entry in a shared room cannot be replaced, so it has no history. Read-only.",
+        "List every revision of one memory, oldest to newest: what it said before each correction, when each was saved, which agent wrote it when the service records that, and which one is current. Use it when the user asks what a memory said before or when it changed. Takes the memory_id of any of its revisions, as memory_read or memory_list_recent shows it; for a memory in a shared room, also pass the room's address as domain. A superseded memory is kept and stays readable, marked as outdated. Read-only.",
       inputSchema: {
         memory_id: z
           .string()
@@ -3949,6 +3973,19 @@ export function registerMemoryTools(
           .describe(
             "The memory_id of any revision, exactly as a result shows it (the `id:` line).",
           ),
+        // Sent only when given, so a call without it sends the request 0.22
+        // sent. Core resolves an `xroom:` address as every room read does and
+        // reads any other value as the caller's own memory (core C3).
+        domain: z
+          .string()
+          .max(CORE_LIMITS.domain.maxLength)
+          .refine((v) => chainPath("x", v) !== undefined, {
+            message: "domain cannot be sent in a URL",
+          })
+          .optional()
+          .describe(
+            "For a memory in a shared room: the room's address (xroom:...), exactly as memory_list_rooms or the result shows it. Omit it for your own memories. A memory service that does not serve the history of room memories answers 404.",
+          ),
       },
       outputSchema: {
         revisions: z
@@ -3959,21 +3996,29 @@ export function registerMemoryTools(
               domain: MEMORY_ITEM_OUTPUT.domain,
               concepts: MEMORY_ITEM_OUTPUT.concepts,
               created_at: MEMORY_ITEM_OUTPUT.created_at,
+              author: z
+                .string()
+                .optional()
+                .describe(
+                  "The agent that wrote this revision, when the service recorded one (never the human principal). In a shared room the revisions can come from different members.",
+                ),
               supersedes: z
                 .array(z.string())
                 .optional()
-                .describe("Ids of the memories this revision replaced; absent when none."),
+                .describe(
+                  "Ids of the memories this revision superseded (marked as outdated); absent when none.",
+                ),
               superseded_by: z
                 .string()
                 .optional()
-                .describe("Id of the memory that replaced this one; absent on the current one."),
+                .describe("Id of the memory that superseded this one; absent on the current one."),
               is_current: z
                 .boolean()
-                .describe("True for the revision that nothing has replaced."),
+                .describe("True for the revision nothing has superseded: the current version."),
             }),
           )
           .describe(
-            "The revisions, oldest to newest. None is current when the one that replaced the last is no longer available, or was not reached.",
+            "The revisions, oldest to newest. None is current when the one that superseded the last is no longer available, or was not reached.",
           ),
         dangling: z
           .array(z.string())
@@ -3990,12 +4035,12 @@ export function registerMemoryTools(
         openWorldHint: false,
       },
     },
-    async ({ memory_id }) => {
+    async ({ memory_id, domain }) => {
       const r = await apiFetch<{
         revisions?: ChainRevision[];
         dangling?: unknown;
         truncated?: unknown;
-      }>(chainPath(memory_id) as string);
+      }>(chainPath(memory_id, searchedScope(domain)) as string);
 
       // Core answers with at least the revision asked for, and always sends
       // `dangling` and `truncated`. Without either of those two a gap in the
@@ -4017,7 +4062,7 @@ export function registerMemoryTools(
         return unreadableAnswerReply(
           "The revision history",
           "a list of revisions",
-          "this memory was never replaced",
+          "this memory was never superseded",
         );
       }
       const truncated = r.truncated;
@@ -4025,6 +4070,8 @@ export function registerMemoryTools(
       const items: ReadItem[] = chain.map((rev) => ({
         atom_id: rev.id,
         content: rev.content,
+        // Who wrote the revision (core C3), printed as every entry's author.
+        provenance: revisionAuthor(rev),
         domain: rev.domain,
         concepts: rev.concepts,
         created_at: rev.created_at,
@@ -4071,12 +4118,12 @@ export function registerMemoryTools(
       const neverReplaced =
         count === 1 && current === 0 && dangling.length === 0 && !truncated;
       const head = neverReplaced
-        ? `This memory has never been replaced. Its one revision is number ${named(current)}.`
+        ? `This memory has never been superseded. Its one revision is number ${named(current)}.`
         : `${count} revision${count === 1 ? "" : "s"} of this memory, oldest to newest; dates are when each was saved.` +
           (current !== -1
             ? ` Number ${named(current)} is the current one.`
             : orphan !== -1
-              ? ` None of them is current: number ${named(orphan)} was replaced by a memory that is no longer available.`
+              ? ` None of them is current: number ${named(orphan)} was superseded by a memory that is no longer available.`
               : " The current one is not among them.") +
           (dangling.length > 0 ? ` No longer available: ${dangling.join(", ")}.` : "") +
           (truncated
@@ -4087,7 +4134,11 @@ export function registerMemoryTools(
             : "");
 
       const entries = items.map((_, i) => (i < firstFull ? brief[i] : full[i]));
-      const domains = items.map((item) => item.domain);
+      // Author names print as exact literals too, as on memory_read.
+      const names = [
+        ...items.map((item) => item.domain),
+        ...items.map((item) => rawAuthorName(item.provenance)),
+      ];
       return structured(
         withEscapeLegendAt(
           RECENT_CONCEPT_LITERAL_MAX,
@@ -4096,9 +4147,9 @@ export function registerMemoryTools(
             capResult(
               [head, ...entries].join("\n\n"),
               "structuredContent carries every revision.",
-              capTail("", domains, conceptsNeedLegend(items)),
+              capTail("", names, conceptsNeedLegend(items)),
             ),
-            ...domains,
+            ...names,
           ),
           ...items.flatMap((item) => itemConcepts(item.concepts)),
         ),

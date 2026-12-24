@@ -82,16 +82,21 @@ describe("memory_write: the exact text is already saved", () => {
   ])("with %j says what did not apply, and how to make the change", async (extra, what) => {
     mcp.on(WRITE, DUPLICATE);
     const text = await mcp.callText("memory_write", { content: "x", ...extra });
+    // "the ids it replaces" until supersede in rooms (RC1).
     expect(text).toBe(
       `NOT STORED — this exact text is already saved in this domain (ID: ${ID_A}).` +
         ` Nothing was changed: this write's ${what} did not apply.` +
         " To make a change, write the fact in different words and list the ids it" +
-        " replaces in `supersedes`.",
+        " corrects in `supersedes`.",
     );
     expect(text).not.toContain("no need to write it again");
   });
 
-  it("in a room the way out names no supersedes, which a room does not take", async () => {
+  // Until supersede in rooms (RC1) the way out in a room named no supersedes,
+  // because a room did not take it ("a room entry cannot be replaced"). A room
+  // takes it now; a service that has not switched it on for the room says so
+  // with its 400.
+  it("in a room the way out names supersedes too", async () => {
     mcp.on(WRITE, DUPLICATE);
     const text = await mcp.callText("memory_write", {
       content: "x",
@@ -101,8 +106,10 @@ describe("memory_write: the exact text is already saved", () => {
     expect(text).toBe(
       `NOT STORED — this exact text is already saved in this room (ID: ${ID_A}).` +
         " Nothing was changed: this write's event date did not apply." +
-        " To make a change, write the fact in different words; a room entry cannot be replaced.",
+        " To make a change, write the fact in different words and list the ids it" +
+        " corrects in `supersedes`.",
     );
+    expect(text).not.toMatch(/cannot be replaced/);
   });
 
   it("says nothing about them when they were empty", async () => {
