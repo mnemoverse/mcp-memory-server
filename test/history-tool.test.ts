@@ -103,8 +103,8 @@ describe("memory_history: what tools/list says", () => {
 describe("memory_history: a replaced memory", () => {
   // 0.23.0 changes the link lines of this case: they print as on memory_read,
   // "superseded by" and "supersedes" (they read "replaced by" and "replaces"),
-  // each id with the entry that holds it, and a superseded revision says it is
-  // marked as outdated.
+  // an id with the earlier entry that holds it, and a superseded revision says
+  // it is marked as outdated.
   it("prints the revisions oldest to newest, with dates, links and the current one", async () => {
     mcp.on(chain(A), answer());
     const r = await history(A);
@@ -113,8 +113,8 @@ describe("memory_history: a replaced memory", () => {
       [
         "3 revisions of this memory, oldest to newest; dates are when each was saved." +
           ` Number 3 (id: ${C}) is the current one.`,
-        `1. The API runs on port 8000 ("api", "port") @"project:acme" · 2026-08-01 21:04Z\n   id: ${A}\n   superseded by ${B} (entry 2): this entry is marked as outdated`,
-        `2. The API runs on port 8080 ("api") @"project:acme" · 2026-09-02 10:00Z\n   id: ${B}\n   superseded by ${C} (entry 3): this entry is marked as outdated\n   supersedes ${A} (entry 1)`,
+        `1. The API runs on port 8000 ("api", "port") @"project:acme" · 2026-08-01 21:04Z\n   id: ${A}\n   superseded by ${B}: this entry is marked as outdated`,
+        `2. The API runs on port 8080 ("api") @"project:acme" · 2026-09-02 10:00Z\n   id: ${B}\n   superseded by ${C}: this entry is marked as outdated\n   supersedes ${A} (entry 1)`,
         `3. The API runs on port 8100 @"project:acme" · 2026-10-03 11:30Z\n   id: ${C}\n   supersedes ${B} (entry 2)\n   current`,
       ].join("\n\n"),
     );

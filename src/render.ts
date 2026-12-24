@@ -434,15 +434,36 @@ export function cleanIds(ids: unknown): string[] {
     : [];
 }
 
-/** The id of the memory that superseded this one, or undefined. An opaque
- *  string (OD-7), normalised like `reason` (structuredText) so one value serves
- *  the text and the structure; a non-string or empty value is no id. */
+/**
+ * An id as the wire sent it, for IDENTITY: map keys and comparisons use the
+ * exact string, so two ids that print alike are still two ids. One that prints
+ * as nothing (structuredText) is no id, as everywhere on this surface; what is
+ * printed and carried is {@link printedId}.
+ */
+function wireId(v: unknown): string | undefined {
+  return typeof v === "string" && structuredText(v, MAX_ID_CHARS) !== undefined ? v : undefined;
+}
+
+/** An id as printed and carried: normalised like `reason`. Only for a value
+ *  {@link wireId} accepted. */
+function printedId(id: string): string {
+  return structuredText(id, MAX_ID_CHARS) ?? "";
+}
+
+/** The ids in a list from the service, exact, unusable ones left out: the
+ *  wire twin of {@link cleanIds}, same members, same order. */
+function wireIds(ids: unknown): string[] {
+  return Array.isArray(ids) ? ids.flatMap((id) => wireId(id) ?? []) : [];
+}
+
+/** The id of the memory that superseded this one, as printed and carried, or
+ *  undefined. An opaque string (OD-7); a non-string or empty value is no id. */
 function supersededById(item: ReadItem | RecentItem): string | undefined {
   return structuredText(item?.superseded_by, MAX_ID_CHARS);
 }
 
 /** A `current` this client can print: checked field by field, since the wire
- *  types are aspirational. */
+ *  types are aspirational. `id` is the exact wire id (identity). */
 interface Current {
   id: string;
   content: string;
@@ -460,13 +481,13 @@ interface Current {
  * force (the item then prints as it would without the field).
  */
 function usableCurrent(item: ReadItem | RecentItem): Current | undefined {
-  if (supersededById(item) === undefined) return undefined;
+  if (wireId(item?.superseded_by) === undefined) return undefined;
   const c: unknown = item?.current;
   if (typeof c !== "object" || c === null || Array.isArray(c)) return undefined;
   const rev = c as CurrentRevision;
-  const id = structuredText(rev.id, MAX_ID_CHARS);
+  const id = wireId(rev.id);
   if (id === undefined || typeof rev.content !== "string") return undefined;
-  if (id === structuredText(item?.atom_id, MAX_ID_CHARS)) return undefined;
+  if (id === item?.atom_id) return undefined;
   return {
     id,
     content: rev.content,
@@ -490,7 +511,7 @@ interface CurrentShown {
  * over its items in order, and passed to each entry's renderer.
  */
 export interface ChainView {
-  /** The 1-based entry number of each id in the answer. */
+  /** The 1-based entry number of each exact id in the answer. */
   readonly entryOf: ReadonlyMap<string, number>;
   /** Per entry: its memory in force, when it is outdated and core sent one. */
   readonly current: readonly (CurrentShown | undefined)[];
@@ -502,7 +523,7 @@ export interface ChainView {
 export function chainView(items: readonly (ReadItem | RecentItem)[]): ChainView {
   const entryOf = new Map<string, number>();
   items.forEach((it, i) => {
-    const id = structuredText(it?.atom_id, MAX_ID_CHARS);
+    const id = wireId(it?.atom_id);
     if (id !== undefined && !entryOf.has(id)) entryOf.set(id, i + 1);
   });
   // Where each memory's text stands so far: the entry that printed it as a
@@ -512,10 +533,13 @@ export function chainView(items: readonly (ReadItem | RecentItem)[]): ChainView 
   const current: (CurrentShown | undefined)[] = [];
   const textAt: (number | undefined)[] = [];
   items.forEach((it, i) => {
-    const own = structuredText(it?.atom_id, MAX_ID_CHARS);
-    // Only a memory in force printed above stands in for an entry's own text:
-    // that entry IS the current version, and the reference says so.
-    textAt.push(own === undefined ? undefined : asCurrentAt.get(own));
+    const own = wireId(it?.atom_id);
+    // Only a memory in force printed above stands in for an entry's own text,
+    // and only for an entry that is not itself marked outdated: that entry IS
+    // the current version, and the reference says so. An entry that carries
+    // `superseded_by` prints its text, whatever an earlier `current` said.
+    const live = wireId(it?.superseded_by) === undefined;
+    textAt.push(own !== undefined && live ? asCurrentAt.get(own) : undefined);
     // The memory in force comes first in the entry, so it is placed first.
     const rev = usableCurrent(it);
     if (rev === undefined) {
@@ -532,10 +556,13 @@ export function chainView(items: readonly (ReadItem | RecentItem)[]): ChainView 
   return { entryOf, current, textAt };
 }
 
-/** An id, with the entry that holds that memory when it is in this answer. */
-function idRef(id: string, view: ChainView): string {
+/** An id as printed, with the entry that holds that memory when it is an
+ *  EARLIER entry of this answer (`k` is this entry's index). A later one is
+ *  not named: a cap that cuts the end of a page could cut it, and every
+ *  pointer on a page points up. */
+function idRef(id: string, view: ChainView, k: number): string {
   const n = view.entryOf.get(id);
-  return n === undefined ? id : `${id} (entry ${n})`;
+  return n !== undefined && n <= k ? `${printedId(id)} (entry ${n})` : printedId(id);
 }
 
 /** An entry's own text, or where it already stands. */
@@ -552,6 +579,10 @@ const OUTDATED = "this entry is marked as outdated";
  * One entry of a read or a feed, around the line `own` its surface built:
  * the memory in force first when the entry is outdated and core sent it, then
  * the entry, its id, and the ids it superseded.
+ *
+ * The memory in force carries its own id on its line, `Current version (id:
+ * …)`, the form memory_history's header names a revision in: a reader who used
+ * that text rates that id, not the outdated entry's (memory_feedback says so).
  */
 function chainedEntry(
   prefix: string,
@@ -561,34 +592,35 @@ function chainedEntry(
   k: number,
 ): string {
   const idLine = item?.atom_id ? `\n   id: ${item.atom_id}` : "";
-  const supersedes = cleanIds(item?.supersedes);
+  const supersedes = wireIds(item?.supersedes);
   const supersedesLine =
     supersedes.length > 0
-      ? `\n   supersedes ${supersedes.map((id) => idRef(id, view)).join(", ")}`
+      ? `\n   supersedes ${supersedes.map((id) => idRef(id, view, k)).join(", ")}`
       : "";
-  const by = supersededById(item);
+  const by = wireId(item?.superseded_by);
   const shown = view.current[k];
   if (by === undefined || shown === undefined) {
     return (
       prefix +
       own +
       idLine +
-      (by === undefined ? "" : `\n   superseded by ${idRef(by, view)}: ${OUTDATED}`) +
+      (by === undefined ? "" : `\n   superseded by ${idRef(by, view, k)}: ${OUTDATED}`) +
       supersedesLine
     );
   }
   const { rev, at } = shown;
+  const current = printedId(rev.id);
   // After one correction the entry that superseded this one IS the memory in
   // force; after several, `superseded_by` names the next one and `current` the
   // last, and both are said.
   const link =
     at === undefined
       ? rev.id === by
-        ? `superseded by ${by}, the current version above`
-        : `superseded by ${idRef(by, view)}; the current version above is ${rev.id}`
+        ? `superseded by ${current}, the current version above`
+        : `superseded by ${idRef(by, view, k)}; the current version above is ${current}`
       : rev.id === by
-        ? `superseded by ${by}, the current version, whose text is shown at entry ${at}`
-        : `superseded by ${idRef(by, view)}; the current version is ${rev.id}, whose text is shown at entry ${at}`;
+        ? `superseded by ${current}, the current version, whose text is shown at entry ${at}`
+        : `superseded by ${idRef(by, view, k)}; the current version is ${current}, whose text is shown at entry ${at}`;
   const mark = `${link}; ${OUTDATED}: ${own}`;
   if (at !== undefined) return prefix + mark + idLine + supersedesLine;
   const dates = entryDates(rev);
@@ -596,7 +628,7 @@ function chainedEntry(
     (rev.domain !== undefined && rev.domain !== item?.domain ? formatDomainTag(rev.domain) : "") +
     formatAuthorTag(rev.provenance) +
     (dates ? ` · ${dates}` : "");
-  return `${prefix}Current version${tags}: ${rev.content}\n   ${mark}${idLine}${supersedesLine}`;
+  return `${prefix}Current version (id: ${current})${tags}: ${rev.content}\n   ${mark}${idLine}${supersedesLine}`;
 }
 
 /**
@@ -624,7 +656,7 @@ function structuredCurrent({ rev, at }: CurrentShown): StructuredCurrent {
   const occurred = utcInstant(rev.occurred_at);
   const author = authorName(rev.provenance);
   return {
-    memory_id: rev.id,
+    memory_id: printedId(rev.id),
     ...(at === undefined ? { content: rev.content } : {}),
     ...(rev.domain === undefined ? {} : { domain: rev.domain }),
     ...(created !== null ? { created_at: created } : {}),
@@ -808,6 +840,7 @@ export function formatRecentPage(
   nextCursor?: unknown,
   timeBasis?: "event" | "added",
   concept?: string,
+  includeHistory?: boolean,
 ): string {
   // One view over the whole page, so a text stands once on it (see CHAINS).
   const view = chainView(items);
@@ -834,11 +867,13 @@ export function formatRecentPage(
   if (nextCursor == null) {
     tail = `\n\n(end of feed — nothing older)`;
   } else if (typeof nextCursor === "string" && CURSOR_RE.test(nextCursor)) {
-    // A cursor continues neither the basis nor the concept by itself, so the
-    // line names each one the page was listed under.
+    // A cursor continues neither the basis, nor the concept, nor
+    // include_history by itself (core's cursor is a time, an id and the
+    // basis), so the line names each one the page was listed under.
     const carried = [
       ...(timeBasis === "added" ? [`time_basis: 'added'`] : []),
       ...(concept ? [`concept: ${conceptLiteral(concept)}`] : []),
+      ...(includeHistory === true ? [`include_history: true`] : []),
     ];
     tail =
       `\n\nMore older entries exist — pass cursor: ${nextCursor}` +

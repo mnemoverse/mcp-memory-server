@@ -1765,7 +1765,8 @@ export function registerMemoryTools(
               ' readable and is marked "superseded by <id>". Without it the feed' +
               " still lists them while the account does not hide superseded" +
               " memories. They keep their place in the feed's order and count" +
-              " toward limit; for every revision of one memory use memory_history.",
+              " toward limit. A cursor does not carry it: send it with each" +
+              " page's cursor. For every revision of one memory use memory_history.",
           ),
       },
       // Item shape is CHAIN_ITEM_OUTPUT, shared with memory_read's
@@ -1953,7 +1954,8 @@ export function registerMemoryTools(
         // An escaped concept brings the escape legend with it, appended after
         // this check, so its length is reserved here too (CodeRabbit, PR #272).
         const fits =
-          formatRecentPage(accepted.concat(batch), next, time_basis, concept).length <=
+          formatRecentPage(accepted.concat(batch), next, time_basis, concept, include_history)
+            .length <=
           LIST_PAGE_CHAR_BUDGET -
             LIST_PAGE_EARLY_STOP_NOTE.length -
             (conceptLegendReserve > 0 || conceptsNeedLegend(accepted.concat(batch))
@@ -2180,7 +2182,7 @@ export function registerMemoryTools(
           withEscapeLegendAt(
             MAX_DOMAIN_TAG_LITERAL,
             capResult(
-              formatRecentPage(items, acceptedCursor, time_basis, concept) +
+              formatRecentPage(items, acceptedCursor, time_basis, concept, include_history) +
                 (stoppedEarly ? LIST_PAGE_EARLY_STOP_NOTE : ""),
               // Still true, and now only reachable when ONE entry is larger
               // than the whole budget: the case `limit` cannot fix and the
@@ -2283,7 +2285,7 @@ export function registerMemoryTools(
           .array(z.string())
           .min(1)
           .describe(
-            "IDs of the memories to rate, the `id:` line of each memory_read result.",
+            "IDs of the memories to rate, the `id:` line of each memory_read result. When a result prints a current version above an outdated entry and that text is the one you used, rate the id on its `Current version (id: …)` line.",
           ),
         outcome: z
           .number()

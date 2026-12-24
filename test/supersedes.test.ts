@@ -438,10 +438,10 @@ describe("memory_read: include_history", () => {
   });
 
   // 0.23.0 changes two expectations of this case: the mark reads "superseded
-  // by" (it read "replaced by"), names the entry that holds the successor
-  // when it is in the same answer, and says that this entry is marked as
-  // outdated; and an item that superseded others now carries `supersedes`
-  // in structuredContent and prints it (the item did not declare it before).
+  // by" (it read "replaced by") and says that this entry is marked as
+  // outdated; and an item that superseded others now carries `supersedes` in
+  // structuredContent and prints it, naming the earlier entry that holds it
+  // (the item did not declare the field before).
   it("shows 'superseded by <id>' and carries superseded_by on a superseded revision", async () => {
     mcp.on(READ, {
       items: [
@@ -453,7 +453,7 @@ describe("memory_read: include_history", () => {
     const r = await mcp.call("memory_read", { query: "fact", include_history: true });
     expect(r.isError).toBeFalsy();
     expect(r.text).toContain(
-      `id: ${ID_A}\n   superseded by ${ID_B} (entry 2): this entry is marked as outdated`,
+      `id: ${ID_A}\n   superseded by ${ID_B}: this entry is marked as outdated`,
     );
     expect(r.text).toContain(`id: ${ID_B}\n   supersedes ${ID_A} (entry 1)`);
     expect(r.text.match(/superseded by/g)).toHaveLength(1);

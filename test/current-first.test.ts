@@ -83,7 +83,7 @@ const count = (text: string, needle: string) => text.split(needle).length - 1;
 describe("an entry marked as outdated, on its own", () => {
   it("prints the memory in force first, with its date and agent, then its own text under the mark", () => {
     expect(formatReadItem(OUTDATED, 0)).toBe(
-      `1. Current version [by "claude-code"] · 2026-06-18 04:15Z: ${NEW_TEXT}\n` +
+      `1. Current version (id: ${C}) [by "claude-code"] · 2026-06-18 04:15Z: ${NEW_TEXT}\n` +
         `   superseded by ${C}, the current version above; this entry is marked as outdated: ` +
         `${OLD_TEXT} ("reindex") @"ops" · 2026-02-11 09:00Z\n` +
         `   id: ${A}`,
@@ -97,7 +97,7 @@ describe("an entry marked as outdated, on its own", () => {
 
   it("prints no author tag when the memory in force has no agent name", () => {
     const line = formatReadItem({ ...OUTDATED, current: { ...CURRENT, provenance: undefined } }, 0);
-    expect(line.split("\n")[0]).toBe(`1. Current version · 2026-06-18 04:15Z: ${NEW_TEXT}`);
+    expect(line.split("\n")[0]).toBe(`1. Current version (id: ${C}) · 2026-06-18 04:15Z: ${NEW_TEXT}`);
   });
 
   it("labels the event date of the memory in force, as every entry's", () => {
@@ -106,7 +106,7 @@ describe("an entry marked as outdated, on its own", () => {
       0,
     );
     expect(line.split("\n")[0]).toBe(
-      `1. Current version [by "claude-code"] · happened 2026-06-17 · saved 2026-06-18 04:15Z: ${NEW_TEXT}`,
+      `1. Current version (id: ${C}) [by "claude-code"] · happened 2026-06-17 · saved 2026-06-18 04:15Z: ${NEW_TEXT}`,
     );
   });
 
@@ -117,7 +117,7 @@ describe("an entry marked as outdated, on its own", () => {
       { ...OUTDATED, current: { ...CURRENT, domain: "ops:archive" } },
       0,
     ).split("\n")[0];
-    expect(other).toContain('Current version @"ops:archive" [by "claude-code"]');
+    expect(other).toContain(`Current version (id: ${C}) @"ops:archive" [by "claude-code"]`);
   });
 
   it("after several corrections names both the next revision and the one in force", () => {
@@ -129,7 +129,7 @@ describe("an entry marked as outdated, on its own", () => {
 
   it("feed: the memory in force leads, and the entry's own dates open its text", () => {
     expect(formatRecentItem(OUTDATED, 1)).toBe(
-      `2. Current version [by "claude-code"] · 2026-06-18 04:15Z: ${NEW_TEXT}\n` +
+      `2. Current version (id: ${C}) [by "claude-code"] · 2026-06-18 04:15Z: ${NEW_TEXT}\n` +
         `   superseded by ${C}, the current version above; this entry is marked as outdated: ` +
         `[2026-02-11 09:00Z] ${OLD_TEXT} ("reindex") @"ops"\n` +
         `   id: ${A}`,
@@ -224,10 +224,12 @@ describe("a text stands once per answer", () => {
     const view = chainView(items);
     const lines = items.map((it, i) => formatReadItem(it, i, view));
     expect(count(lines.join("\n\n"), NEW_TEXT)).toBe(1);
+    // The outdated entry comes later, so the link names its id only: every
+    // entry number on a page points up.
     expect(lines[0]).toBe(
       `1. ${NEW_TEXT} ("reindex") @"ops" [by "claude-code"] · 2026-06-18 04:15Z\n` +
         `   id: ${C}\n` +
-        `   supersedes ${A} (entry 2)`,
+        `   supersedes ${A}`,
     );
     expect(lines[1]).toContain(`2. superseded by ${C}, the current version, whose text is shown at entry 1;`);
   });
@@ -243,6 +245,51 @@ describe("a text stands once per answer", () => {
       expect(text.indexOf(`${at}. `)).toBeLessThan(where);
     }
     expect(count(text, NEW_TEXT)).toBe(1);
+  });
+});
+
+describe("identity is the exact id, and nothing points down", () => {
+  it("two ids that print alike are two memories: the entry is not taken for the current version", () => {
+    // "c\nd" prints as "c d", like the entry's id: still another memory.
+    const outdated: ReadItem = { ...OUTDATED, current: { ...CURRENT, id: "c\nd" } };
+    const lookalike: ReadItem = { atom_id: "c d", content: "an unrelated memory", domain: "ops" };
+    const items = [outdated, lookalike];
+    const view = chainView(items);
+    const lines = items.map((it, i) => formatReadItem(it, i, view));
+    expect(lines[0]).toContain(`Current version (id: c d) [by "claude-code"]`);
+    expect(lines[1]).toBe("2. an unrelated memory @\"ops\"\n   id: c d");
+    expect(structuredChainItem(items[0], 0, view).current).toMatchObject({
+      memory_id: "c d",
+      content: NEW_TEXT,
+    });
+  });
+
+  it("an entry marked outdated prints its own text, even when an earlier current named it", () => {
+    // A snapshot where the memory an earlier item calls current is itself
+    // marked: it is not the current version, so it does not refer up.
+    const items: ReadItem[] = [OUTDATED, { ...IN_FORCE, superseded_by: B }];
+    const view = chainView(items);
+    const second = formatReadItem(items[1], 1, view);
+    expect(second.startsWith(`2. ${NEW_TEXT}`)).toBe(true);
+    expect(second).not.toContain("(the current version;");
+    expect(second).toContain(`superseded by ${B}: this entry is marked as outdated`);
+  });
+
+  it("an entry number is printed only for an EARLIER entry", () => {
+    const items: ReadItem[] = [
+      { atom_id: A, content: "a", domain: "ops", superseded_by: B },
+      { atom_id: B, content: "b", domain: "ops", supersedes: [A], superseded_by: C },
+      { atom_id: C, content: "c", domain: "ops", supersedes: [B] },
+    ];
+    const view = chainView(items);
+    const text = items.map((it, i) => formatReadItem(it, i, view)).join("\n\n");
+    expect(text).toContain(`id: ${A}\n   superseded by ${B}: this entry`);
+    expect(text).toContain(`supersedes ${A} (entry 1)`);
+    expect(text).toContain(`supersedes ${B} (entry 2)`);
+    for (const m of text.matchAll(/\(entry (\d+)\)/g)) {
+      const at = Number(m[1]);
+      expect(text.indexOf(`${at}. `)).toBeLessThan(text.indexOf(m[0]));
+    }
   });
 });
 
@@ -306,7 +353,7 @@ describe("memory_read: the answer as a model gets it", () => {
     mcp.on(READ, { items: [OUTDATED, second, IN_FORCE], search_time_ms: 3 });
     const r = await mcp.call("memory_read", { query: "reindex", include_history: true });
     expect(r.isError).toBeFalsy();
-    expect(r.text.startsWith(`1. Current version [by "claude-code"] · 2026-06-18 04:15Z: ${NEW_TEXT}`)).toBe(true);
+    expect(r.text.startsWith(`1. Current version (id: ${C}) [by "claude-code"] · 2026-06-18 04:15Z: ${NEW_TEXT}`)).toBe(true);
     expect(count(r.text, NEW_TEXT)).toBe(1);
     expect(r.text).not.toContain("person@example.com");
 
@@ -425,7 +472,7 @@ describe("memory_list_recent: include_history and the chain", () => {
     mcp.on(RECENT, { items: [IN_FORCE, OUTDATED], next_cursor: null });
     const r = await mcp.call("memory_list_recent", { domain: "ops", include_history: true });
     expect(r.isError).toBeFalsy();
-    expect(r.text).toContain(`id: ${C}\n   supersedes ${A} (entry 2)`);
+    expect(r.text).toContain(`id: ${C}\n   supersedes ${A}\n`);
     expect(r.text).toContain(
       `2. superseded by ${C}, the current version, whose text is shown at entry 1; this entry is marked as outdated: [2026-02-11 09:00Z] ${OLD_TEXT}`,
     );
@@ -439,6 +486,34 @@ describe("memory_list_recent: include_history and the chain", () => {
       current: { memory_id: C, domain: "ops", author: "claude-code" },
     });
     expect(data.items[1].current).not.toHaveProperty("content");
+  });
+
+  it("a page listed with include_history names it next to the cursor: the cursor does not carry it", async () => {
+    for (const [args, named] of [
+      [{ include_history: true }, true],
+      [{ include_history: false }, false],
+      [{}, false],
+    ] as const) {
+      mcp.reset().on(ROOMS, []).on(RECENT, { items: [IN_FORCE], next_cursor: "c9" });
+      const text = await mcp.callText("memory_list_recent", { domain: "ops", limit: 1, ...args });
+      if (named) {
+        expect(text).toContain("More older entries exist — pass cursor: c9 with include_history: true");
+      } else {
+        expect(text).toContain("More older entries exist — pass cursor: c9");
+        expect(text).not.toContain("include_history");
+      }
+    }
+    const { tools } = await mcp.client.listTools();
+    const prop = (tools.find((t) => t.name === "memory_list_recent")!.inputSchema.properties as Record<string, any>)
+      .include_history;
+    expect(prop.description).toContain("A cursor does not carry it: send it with each page's cursor.");
+  });
+
+  it("memory_feedback says which id to rate when the current version's text was the one used", async () => {
+    const { tools } = await mcp.client.listTools();
+    const prop = (tools.find((t) => t.name === "memory_feedback")!.inputSchema.properties as Record<string, any>)
+      .memory_ids;
+    expect(prop.description).toContain("rate the id on its `Current version (id: …)` line");
   });
 
   it("an outdated entry without `current` is marked, and its data carries superseded_by", async () => {

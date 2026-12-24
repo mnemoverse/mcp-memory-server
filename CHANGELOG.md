@@ -82,8 +82,8 @@ the new fields.
   now print it BEFORE the outdated entry's own text:
 
   ```
-  1. Current version [by "claude-code"] · 2026-06-18 04:15Z: The nightly reindex begins at 04:15 UTC.
-     superseded by <id>, the current version above; this entry is marked as outdated: The search reindex job starts at 23:40 UTC every night. · 2026-02-11 09:00Z
+  1. Current version (id: <id in force>) [by "claude-code"] · 2026-06-18 04:15Z: The nightly reindex begins at 04:15 UTC.
+     superseded by <id in force>, the current version above; this entry is marked as outdated: The search reindex job starts at 23:40 UTC every night. · 2026-02-11 09:00Z
      id: <id of the outdated memory>
   ```
 
@@ -92,15 +92,19 @@ the new fields.
   text as current. The agent name of the memory in force is printed when it
   has one; its human principal never is. Its domain is printed when it differs
   from the outdated memory's. After several corrections the line names both
-  the next revision (`superseded_by`) and the one in force.
+  the next revision (`superseded_by`) and the one in force. The memory in
+  force carries its own id on its line, so a reader who used that text rates
+  that id: `memory_feedback`'s `memory_ids` says so.
 - **Each text once per answer.** A chain of thirty checkpoints read with
   history brings the same `current` on twenty-nine entries. Its text is now
   printed at its first appearance in the answer and named after that (`the
   current version, whose text is shown at entry 1`), and when the memory in
   force is also an entry of the answer, listed after an outdated one, that
-  entry keeps its id, dates and links and refers to the text above. Every
-  reference points to an earlier entry, so a cap that cuts the end of a page
-  leaves none dangling. In `structuredContent`, `current.content` is likewise
+  entry keeps its id, dates and links and refers to the text above. An entry
+  that is itself marked outdated always prints its own text. Every reference
+  points to an earlier entry, so a cap that cuts the end of a page leaves none
+  dangling. Ids are compared exactly: two ids that print alike are two
+  memories. In `structuredContent`, `current.content` is likewise
   carried once; an item's own `content` is required, so the memory in force
   listed as an item still carries its text there (twice at most, never once
   per outdated item). On an outdated item with `current`, `superseded_by` and
@@ -110,6 +114,8 @@ the new fields.
   entries that a later write superseded, each marked `superseded by <id>`.
   Without it the feed still lists them while the account does not hide
   superseded memories. Sent only when passed, with every request of a page.
+  The service's cursor does not carry it, so the "More older entries exist"
+  line names it next to the cursor, as it names `time_basis` and `concept`.
   The memory service has accepted it on the feed since history was added.
 - **`memory_list_recent` shows the chain.** An outdated entry is marked
   `superseded by <id>`, an entry that superseded others `supersedes <ids>`, and
@@ -118,8 +124,8 @@ the new fields.
   like two equal entries. The structured item carries `superseded_by`,
   `current` and `supersedes`.
 - **`memory_read` shows what an entry superseded:** `supersedes <ids>` under
-  its id, and `supersedes` in the structured item. An id that is an entry of
-  the same answer names it: `(entry 2)`.
+  its id, and `supersedes` in the structured item. An id that is an earlier
+  entry of the same answer names it: `(entry 2)`.
 
 A memory service that does not send `current` (one from before it, or one
 that has not turned it on, or a request whose own filters leave the memory in
@@ -131,7 +137,8 @@ force out) gets the entry as before, with the new mark under its id:
 - **"superseded by", not "replaced by".** The mark under an outdated entry of
   `memory_read` and `memory_history` read `replaced by <id>`; it now reads
   `superseded by <id>: this entry is marked as outdated`, and
-  `memory_history`'s `replaces <ids>` reads `supersedes <ids>`. The earlier
+  `memory_history`'s `replaces <ids>` reads `supersedes <ids>`; an id that is
+  an earlier entry names it (`(entry 1)`). The earlier
   memory is not replaced: it keeps its text and stays readable. The
   `include_history` description of `memory_read` says the same.
 - **An unscoped answer names up to fifteen shared rooms** it did not search;
