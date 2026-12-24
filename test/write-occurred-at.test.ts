@@ -65,10 +65,14 @@ describe("memory_write: sending an event date", () => {
     expect(prop.maxLength).toBe(40);
     expect(write.inputSchema.required).toEqual(["content"]);
     const d = await described("memory_write", "occurred_at");
+    expect(d).toContain("Pass it only when you know the exact day");
     expect(d).toContain("'2026-11-04'");
-    expect(d).toContain("do not guess a date");
+    expect(d).toContain("For an event earlier today, pass it only with a stated time");
+    expect(d).toContain("only a month or year is known");
+    expect(d).toContain("a fact that is still true");
     expect(d).toContain("a future value is refused");
-    expect(d).toContain("in `content`");
+    expect(d).toContain("put those dates in `content`");
+    expect(d).toContain("it cannot be changed later");
   });
 
   it.each([
@@ -112,6 +116,9 @@ describe("memory_write: sending an event date", () => {
       const r = await mcp.call("memory_write", { content: "x", occurred_at });
       expect(r.isError).toBe(true);
       expect(r.text).toContain("occurred_at must start with a full date, e.g. 2026-11-04");
+      expect(r.text).toContain(
+        "If only the month or year is known, omit it and put the date in `content`.",
+      );
       expect(mcp.calls).toEqual([]);
     },
   );
@@ -180,6 +187,14 @@ describe("memory_list_recent: memories written over MCP can carry their own date
     expect(all).not.toContain("imports and API writes that carry one");
     expect(await described("memory_list_recent", "time_basis")).toContain(
       "a memory_write about something that happened earlier",
+    );
+  });
+
+  it("since says that a dated entry saved later can fall outside the window", async () => {
+    const d = await described("memory_list_recent", "since");
+    expect(d).toContain("pass time_basis 'added'");
+    expect(d).toContain(
+      "an entry saved after your watermark about something dated before it falls outside",
     );
   });
 

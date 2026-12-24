@@ -869,16 +869,18 @@ export function registerMemoryTools(
           .max(40)
           .refine((v) => v === "" || FULL_DATE_RE.test(v), {
             message:
-              "occurred_at must start with a full date, e.g. 2026-11-04 or 2026-11-04T15:30:00+03:00",
+              "occurred_at must start with a full date, e.g. 2026-11-04 or 2026-11-04T15:30:00+03:00." +
+              " If only the month or year is known, omit it and put the date in `content`.",
           })
           .optional()
           .describe(
-            "When the remembered thing happened, as an ISO-8601 date or instant" +
-              " (no offset = UTC). Pass it when the user states or clearly implies" +
-              " a time other than now: 'met Ada on 4 November' -> '2026-11-04'." +
-              " Omit it otherwise, and do not guess a date. Not for plans: a future" +
-              " value is refused, so put a planned date in `content`. It is set once," +
-              " with the write; the time of saving is recorded separately.",
+            "When a one-time event happened, as a full ISO-8601 date or instant" +
+              " (no offset = UTC). Pass it only when you know the exact day: 'met Ada" +
+              " on 4 November 2026' -> '2026-11-04'. For an event earlier today, pass" +
+              " it only with a stated time. Omit it when only a month or year is" +
+              " known, for a fact that is still true ('at Acme since 2019'), and for" +
+              " plans (a future value is refused): put those dates in `content`. Reads" +
+              " can order and filter by it, and it cannot be changed later.",
           ),
       },
       // Copied from the connector's `memoryWriteOutput` (mnemoverse-mcp-remote,
@@ -1122,8 +1124,7 @@ export function registerMemoryTools(
       }
       // NOT STORED: the outcome first, so it cannot be read as a soft success,
       // then only what the server said. The mechanism and the advice depend on
-      // `reason`: rewording is right after a similarity refusal and useless
-      // after an exact duplicate, whose text is already saved.
+      // `reason`, and after an exact duplicate also on what else was sent.
       const nothingReplaced =
         supersedes !== undefined
           ? " Nothing was replaced either: the memories listed in `supersedes` are unchanged."
@@ -1131,19 +1132,26 @@ export function registerMemoryTools(
       const refusal = refusalKind(r.reason);
       if (refusal === "exact_duplicate") {
         const duplicateOf = structuredText(r.duplicate_of, MAX_ID_CHARS);
-        // Core applies nothing from a duplicate write to the memory it matches.
-        const ignored = [
+        // Core applies nothing from a duplicate write: not its concepts or event
+        // date to the memory it matches, and no replacement either, even of that
+        // same memory. A caller who sent one of them may want a change, and only
+        // a different text can carry it.
+        const notApplied = new Intl.ListFormat("en").format([
           ...(concepts?.length ? ["concepts"] : []),
           ...(occurred_at ? ["event date"] : []),
-        ];
+          ...(supersedes !== undefined ? ["`supersedes` list"] : []),
+        ]);
+        const inRoom = isRoomDomain(domain);
         return structured(
-          `NOT STORED — this exact text is already saved in this ${isRoomDomain(domain) ? "room" : "domain"}` +
+          `NOT STORED — this exact text is already saved in this ${inRoom ? "room" : "domain"}` +
             (duplicateOf === undefined ? "" : ` (ID: ${duplicateOf})`) +
-            ". Nothing new was stored, and there is no need to write it again." +
-            (ignored.length > 0
-              ? ` The ${ignored.join(" and ")} sent with this write did not change that memory.`
-              : "") +
-            nothingReplaced,
+            (notApplied === ""
+              ? ". Nothing new was stored, and there is no need to write it again."
+              : `. Nothing was changed: this write's ${notApplied} did not apply.` +
+                " To make a change, write the fact in different words" +
+                (inRoom
+                  ? "; a room entry cannot be replaced."
+                  : " and list the ids it replaces in `supersedes`.")),
           // No `importance`: core sends 1, which would read as "entirely new".
           {
             stored: false,
@@ -1676,7 +1684,7 @@ export function registerMemoryTools(
           .string()
           .optional()
           .describe(
-            "Only entries at/after this ISO-8601 instant (inclusive; naive = UTC), on the time `time_basis` names: by default the entry's own date (occurred_at) when it has one, otherwise when it was saved (created_at); with time_basis 'added', when it was saved. For 'what is new since I last looked?' pass time_basis 'added': under the default, an import made after your watermark of notes dated before it falls outside the window.",
+            "Only entries at/after this ISO-8601 instant (inclusive; naive = UTC), on the time `time_basis` names: by default the entry's own date (occurred_at) when it has one, otherwise when it was saved (created_at); with time_basis 'added', when it was saved. For 'what is new since I last looked?' pass time_basis 'added': under the default, an entry saved after your watermark about something dated before it falls outside the window.",
           ),
         until: z
           .string()
@@ -3929,7 +3937,7 @@ export function registerMemoryTools(
     "memory_history",
     {
       description:
-        "List every revision of one memory, oldest to newest: what it said before each replacement, when each was saved, and which one is current. Takes the memory_id of any of its revisions, as memory_read or memory_list_recent shows it. A replaced memory is kept, not deleted, even when reads hide it. Covers your own memories only: an entry in a shared room cannot be replaced, so it has no history. Read-only.",
+        "List every revision of one memory, oldest to newest: what it said before each replacement, when each was saved, and which one is current. Use it when the user asks what a memory said before or when it changed. Takes the memory_id of any of its revisions, as memory_read or memory_list_recent shows it. A replaced memory is kept, not deleted, even when reads hide it. Covers your own memories only: an entry in a shared room cannot be replaced, so it has no history. Read-only.",
       inputSchema: {
         memory_id: z
           .string()
@@ -4047,8 +4055,14 @@ export function registerMemoryTools(
         firstFull -= 1;
       }
 
-      // Everything the entries cannot say for themselves goes BEFORE them: a cap
-      // cuts from the end, and no stored text can come first and speak for it.
+      // Everything the entries cannot say for themselves goes BEFORE them, since a
+      // cap cuts from the end. A stored text prints as it was written, so it can
+      // imitate an entry, number and "current" line included. The header therefore
+      // names a revision by its id as well as by its number.
+      const named = (i: number): string => {
+        const id = structuredText(items[i].atom_id, MAX_ID_CHARS);
+        return `${i + 1}${id === undefined ? "" : ` (id: ${id})`}`;
+      };
       const count = items.length;
       const current = chain.findIndex((rev) => rev.is_head);
       const orphan = items.findIndex((item) =>
@@ -4060,16 +4074,16 @@ export function registerMemoryTools(
         ? "This memory has never been replaced: it has one revision."
         : `${count} revision${count === 1 ? "" : "s"} of this memory, oldest to newest; dates are when each was saved.` +
           (current !== -1
-            ? ` Number ${current + 1} is the current one.`
+            ? ` Number ${named(current)} is the current one.`
             : orphan !== -1
-              ? ` None of them is current: number ${orphan + 1} was replaced by a memory that is no longer available.`
+              ? ` None of them is current: number ${named(orphan)} was replaced by a memory that is no longer available.`
               : " The current one is not among them.") +
           (dangling.length > 0 ? ` No longer available: ${dangling.join(", ")}.` : "") +
           (truncated
             ? " This list is incomplete: the service stopped before the whole history was read. Asking again with the id of the first or the last entry can reach further."
             : "") +
           (firstFull > 0
-            ? ` The text of the oldest ${firstFull} is left out to keep this answer short; memory_read with include_history can return it.`
+            ? ` The text of the oldest ${firstFull} is left out to keep this answer short; structuredContent carries it.`
             : "");
 
       const entries = items.map((_, i) => (i < firstFull ? brief[i] : full[i]));

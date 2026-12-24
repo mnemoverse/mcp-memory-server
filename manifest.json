@@ -56,7 +56,7 @@
     },
     {
       "name": "memory_history",
-      "description": "List every revision of one memory, oldest to newest: what it said before each replacement, when each was saved, and which one is current. Takes the memory_id of any of its revisions, as memory_read or memory_list_recent shows it. A replaced memory is kept, not deleted, even when reads hide it. Covers your own memories only: an entry in a shared room cannot be replaced, so it has no history. Read-only."
+      "description": "List every revision of one memory, oldest to newest: what it said before each replacement, when each was saved, and which one is current. Use it when the user asks what a memory said before or when it changed. Takes the memory_id of any of its revisions, as memory_read or memory_list_recent shows it. A replaced memory is kept, not deleted, even when reads hide it. Covers your own memories only: an entry in a shared room cannot be replaced, so it has no history. Read-only."
     },
     {
       "name": "memory_invite_to_room",

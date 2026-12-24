@@ -17,7 +17,7 @@ Parameters:
 - concepts (string[], optional): Key concepts for linking related memories. Example: ["deploy", "friday", "staging"]
 - domain (string, optional): Namespace to organize memories. Example: "engineering", "user:alice"
 - supersedes (string[], optional): memory_id values of memories this write corrects or replaces, 1-32 distinct ids. Use only for memories you have checked are outdated or wrong; the replaced memories stay recoverable with include_history. Not supported in shared rooms (xroom: domains).
-- occurred_at (ISO-8601 string, optional): when the remembered thing happened, when that is not now, e.g. "2026-11-04"; no offset = UTC. Not a guess and not a plan: a value more than 5 minutes in the future, or before 1970, is refused. Set once, with the write; created_at still records when it was saved.
+- occurred_at (ISO-8601 string, optional): when a one-time event happened, as a full date or instant, e.g. "2026-11-04"; no offset = UTC. Only when the exact day is known; for an event earlier today, only with a stated time. Omit it when only a month or year is known, for a fact that is still true, and for plans, and put those dates in content: a value more than 5 minutes in the future, or before 1970, is refused. It cannot be changed later; created_at still records when the memory was saved.
 
 Returns: {stored: boolean, memory_id: string|null, importance: number, reason: string}, plus superseded (the ids this write replaced) when `supersedes` replaced any. The hosted service refuses a write as a duplicate only when its exact text is already saved in the same domain: stored is then false, reason is "exact_duplicate", importance is absent, and duplicate_of is the id of the memory that holds the text.
 
@@ -38,7 +38,7 @@ Parameters:
 Returns: List of memories ranked best-match-first (no numeric score is shown) with content, concepts, domain, author tag, created_at, occurred_at when the write gave one (the line then reads "happened <date> · saved <date>"), and id (pass ids to memory_feedback). To correct a wrong or stale memory, write a fresh one with memory_write — deleting an individual personal memory is a REST API operation, not available through this server.
 
 ### memory_history
-List every revision of one memory, oldest to newest: what it said before each replacement, when each was saved, and which one is current. A replaced memory is kept, not deleted, even when reads hide it. Covers your own memories only: an entry in a shared room cannot be replaced, so it has no history. Read-only.
+List every revision of one memory, oldest to newest: what it said before each replacement, when each was saved, and which one is current. For what a memory said before, or when it changed. A replaced memory is kept, not deleted, even when reads hide it. Covers your own memories only: an entry in a shared room cannot be replaced, so it has no history. Read-only.
 
 Parameters:
 - memory_id (string, required): The memory_id of any revision, exactly as a result shows it (the id: line). 1-200 chars.
@@ -51,7 +51,7 @@ List the newest memories first — no search query. Resuming after a break or ca
 
 Parameters:
 - domain (string, optional): e.g. a room address "xroom:...".
-- since (ISO-8601 string, optional): only entries at/after this instant (inclusive; naive = UTC), on the time time_basis names. For "what is new since I last looked?" pass time_basis "added".
+- since (ISO-8601 string, optional): only entries at/after this instant (inclusive; naive = UTC), on the time time_basis names. For "what is new since I last looked?" pass time_basis "added": under the default, an entry saved after that instant about something dated before it falls outside the window.
 - until (ISO-8601 string, optional): only entries at/before this instant (inclusive), on the same time — pair with since to read a closed window.
 - time_basis (string, optional): "event" (default) or "added". Which time orders the feed and which time since, until and cursor read. "event": the entry's own date (occurred_at) when it has one, otherwise when it was saved, for "what happened since X". "added": when the entry was saved (created_at), for "what was saved or added since X". The two differ only for entries written with occurred_at: a memory_write about something that happened earlier, or an import. Example: an import made yesterday of a note dated May is in yesterday's window only with "added". Reuse a cursor with the same time_basis.
 - concept (string, optional): only entries that carry this concept, matched exactly against the concepts shown on each entry ("Deploy" does not match "deploy"); at most 200 characters. Combines with domain, since, until and time_basis. A cursor does not carry it: send the same concept with each page's cursor.

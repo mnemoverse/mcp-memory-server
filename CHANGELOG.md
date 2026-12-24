@@ -66,21 +66,26 @@ annotation is removed, renamed or retyped; a call that does not pass
 `occurred_at` sends the same request as before. The text changes for a refused
 write and for an entry that has an event date.
 
+A client that keeps the output schemas it read from 0.21 must list the tools
+again: they allow no unknown fields, so it rejects an item that carries
+`occurred_at` and a write answer that carries `duplicate_of`.
+
 ### Added
 
 - **`memory_write` takes `occurred_at`: when the remembered thing happened.**
   Optional, an ISO 8601 date or instant; without an offset it is read as UTC.
   Reads already filter and order by this date (`since`, `until`, `time_basis`),
   but a memory written over MCP could not carry one. The parameter description
-  asks the model to pass it only when the user states or clearly implies a time
-  other than now, and not to guess. It works in shared rooms too. The memory
+  asks for it only for a one-time event whose exact day is known; a month or a
+  year alone, a fact that is still true and a plan belong in `content`, because
+  the date cannot be changed later. It works in shared rooms too. The memory
   service refuses a date before 1970 or more than 5 minutes in the future; the
   error then says that nothing was stored and that a planned date belongs in
   `content`. A value that does not start with a full date (`2026`, `20261104`)
   is refused before any request is made, because the service would read it as
-  Unix seconds and store a date in 1970. The date is set once, with the write.
-  The result repeats the date that was sent. A self-hosted memory service from
-  before this field may refuse a write that carries it.
+  Unix seconds and store a date in 1970. The result repeats the date that was
+  sent. A self-hosted memory service from before this field may refuse a write
+  that carries it.
 - **`memory_read` and `memory_list_recent` show the event date.** An entry that
   has one now reads `happened 2026-11-04 · saved 2026-12-24 09:15Z` where it used
   to show the saved date alone, so a feed ordered by event date no longer looks
@@ -95,10 +100,11 @@ write and for an entry that has an event date.
   and this is the way to see it even when reads hide it; until now
   `include_history` could return a part of the history, never promise all of it.
   When a revision is no longer available the answer names its id, and when that
-  leaves no current revision it says so. A long history leaves the text of the
-  oldest revisions out of the page and says how many; `structuredContent`
-  carries all of it. An entry in a shared room cannot be replaced, so it has no
-  history. Needs a memory service that serves
+  leaves no current revision it says so. The first line names the current
+  revision by id, because a stored text can imitate an entry. A long history
+  leaves the text of the oldest revisions out of the page and says how many;
+  `structuredContent` carries all of it. An entry in a shared room cannot be
+  replaced, so it has no history. Needs a memory service that serves
   `GET /memory/atoms/{id}/chain`; an older one answers 404, and the error says
   that the route is missing. The `memory_read` description mentions the tool.
 - **`memory_write` returns `duplicate_of`:** the id of the memory that already
@@ -119,8 +125,10 @@ write and for an entry that has an event date.
   near-duplicates are refused, printed a novelty score of 1.00 and advised
   writing only what is different. For an exact duplicate it now says that the
   text is already saved, gives that memory's id, and says that nothing new was
-  stored and there is no need to write it again. When concepts or an event date
-  were sent, it adds that they did not change the existing memory. In
+  stored and there is no need to write it again. When concepts, an event date or
+  `supersedes` were sent, it says instead that they did not apply, and how to make
+  the change: the fact in different words, with the ids it replaces in
+  `supersedes` (a room entry cannot be replaced). In
   `structuredContent` such an answer carries `duplicate_of` and no
   `importance`. The old text stays for a self-hosted or older service that
   gives a similarity reason. A refusal with another reason, or with none, no

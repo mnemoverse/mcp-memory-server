@@ -67,14 +67,42 @@ describe("memory_write: the exact text is already saved", () => {
     expect(text).not.toContain("Restatements");
   });
 
+  // The same text sent again to correct a date, or to replace another memory
+  // with it: core changes nothing, so "no need to write it again" would leave
+  // the wrong date or the outdated memory in place.
   it.each([
-    [{ concepts: ["a"] }, "The concepts sent"],
-    [{ occurred_at: "2026-11-04" }, "The event date sent"],
-    [{ concepts: ["a"], occurred_at: "2026-11-04" }, "The concepts and event date sent"],
-  ])("with %j says they did not change the existing memory", async (extra, subject) => {
+    [{ concepts: ["a"] }, "concepts"],
+    [{ occurred_at: "2026-11-04" }, "event date"],
+    [{ supersedes: [ID_B] }, "`supersedes` list"],
+    [{ occurred_at: "2026-11-04", supersedes: [ID_A] }, "event date and `supersedes` list"],
+    [
+      { concepts: ["a"], occurred_at: "2026-11-04", supersedes: [ID_B] },
+      "concepts, event date, and `supersedes` list",
+    ],
+  ])("with %j says what did not apply, and how to make the change", async (extra, what) => {
     mcp.on(WRITE, DUPLICATE);
     const text = await mcp.callText("memory_write", { content: "x", ...extra });
-    expect(text).toBe(`${SAVED} ${subject} with this write did not change that memory.`);
+    expect(text).toBe(
+      `NOT STORED — this exact text is already saved in this domain (ID: ${ID_A}).` +
+        ` Nothing was changed: this write's ${what} did not apply.` +
+        " To make a change, write the fact in different words and list the ids it" +
+        " replaces in `supersedes`.",
+    );
+    expect(text).not.toContain("no need to write it again");
+  });
+
+  it("in a room the way out names no supersedes, which a room does not take", async () => {
+    mcp.on(WRITE, DUPLICATE);
+    const text = await mcp.callText("memory_write", {
+      content: "x",
+      domain: "xroom:room_01ABC",
+      occurred_at: "2026-11-04",
+    });
+    expect(text).toBe(
+      `NOT STORED — this exact text is already saved in this room (ID: ${ID_A}).` +
+        " Nothing was changed: this write's event date did not apply." +
+        " To make a change, write the fact in different words; a room entry cannot be replaced.",
+    );
   });
 
   it("says nothing about them when they were empty", async () => {
@@ -85,14 +113,6 @@ describe("memory_write: the exact text is already saved", () => {
       occurred_at: "",
     });
     expect(text).toBe(SAVED);
-  });
-
-  it("with supersedes says that nothing was replaced", async () => {
-    mcp.on(WRITE, DUPLICATE);
-    const text = await mcp.callText("memory_write", { content: "x", supersedes: [ID_B] });
-    expect(text).toBe(
-      `${SAVED} Nothing was replaced either: the memories listed in \`supersedes\` are unchanged.`,
-    );
   });
 
   it("cleans duplicate_of as it cleans other ids, and does without one it cannot use", async () => {
