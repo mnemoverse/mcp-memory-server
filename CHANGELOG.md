@@ -56,6 +56,14 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+## [0.22.0] — 2026-12-24
+
+Minor: one tool is added (`memory_history`), `memory_write` gains one optional
+parameter (`occurred_at`), and its output gains one optional field
+(`duplicate_of`). No tool, no existing parameter and no annotation is removed,
+renamed or retyped; a call that does not pass `occurred_at` sends the same
+request as before. The text of a refused write changes.
+
 ### Added
 
 - **`memory_write` takes `occurred_at`: when the remembered thing happened.**
@@ -69,8 +77,8 @@ git history and the GitHub releases are the record.
   `content`. A value that does not start with a full date (`2026`, `20261104`)
   is refused before any request is made, because the service would read it as
   Unix seconds and store a date in 1970. The date is set once, with the write.
-  The result repeats the date that was sent. A call without `occurred_at` sends
-  the same request as before.
+  The result repeats the date that was sent. A self-hosted memory service from
+  before this field may refuse a write that carries it.
 - **`memory_history`, a twelfth tool: every revision of one memory (#255).** It
   takes the `memory_id` of any revision and lists them oldest to newest: the
   text, the domain, the concepts, the date each was saved, what replaced what,
@@ -87,6 +95,8 @@ git history and the GitHub releases are the record.
 - **`memory_write` returns `duplicate_of`:** the id of the memory that already
   holds the same text, when the write was refused as an exact duplicate. A new
   optional field of its `outputSchema`.
+- **`/shared`: `ApiError.envelope` gains `refusedArguments`,** the names of the
+  arguments a validation error refused. Optional.
 
 ### Changed
 
