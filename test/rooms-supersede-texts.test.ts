@@ -281,6 +281,18 @@ describe("memory_history with a room's address", () => {
     expect(r.text).not.toContain("memory_list_rooms for the addresses");
   });
 
+  it("reads the query without a backtracking pattern: a long hostile path answers at once", () => {
+    const started = Date.now();
+    const text = explainApiFailure({
+      status: 404,
+      method: "GET",
+      path: `/memory/atoms/${A}/chain?${"?a".repeat(100_000)}`,
+      body: JSON.stringify({ code: "NOT_FOUND", message: "Atom not found", retryable: false }),
+    });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(text).toContain("no memory with this id in this account (404)");
+  });
+
   it("a 403 for an archived room is the room's own answer", () => {
     const text = explainApiFailure({
       status: 403,

@@ -890,7 +890,7 @@ function explain404(f: ApiFailure, env: ErrorEnvelope): string {
     // caller who is not a member, so as not to say whether the room exists;
     // a service from before C3 ignores the parameter and looks in the
     // caller's own store.
-    if (/\?(?:.*&)?domain=/.test(f.path)) {
+    if (chainReadNamesDomain(f)) {
       return (
         "Mnemoverse: no memory with this id where this call looked (404). With " +
         "a room address as domain: the id is not a memory of that room, you are " +
@@ -1139,6 +1139,14 @@ export function explainApiFailure(f: ApiFailure, wording?: Wording): string {
   }
 
   return resolved.rawDetail ? `${guidance}\n\n${rawDetail(f)}` : guidance;
+}
+
+/** Does a chain read's query name a domain? Read with URLSearchParams, not a
+ *  pattern: the path is the caller's own text, and a backtracking pattern over
+ *  it is a slow-input risk (CodeQL js/polynomial-redos). */
+function chainReadNamesDomain(f: ApiFailure): boolean {
+  const q = f.path.indexOf("?");
+  return q !== -1 && new URLSearchParams(f.path.slice(q + 1)).has("domain");
 }
 
 /** memory_history's request, `GET /memory/atoms/{id}/chain`, with a query
