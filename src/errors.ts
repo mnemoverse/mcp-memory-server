@@ -859,7 +859,7 @@ function engineSilentOn404(env: ErrorEnvelope): boolean {
 }
 
 /**
- * 404: three producers with three different honest answers (panel, #93).
+ * 404: four producers with four different honest answers (panel, #93).
  *
  * (1) POST /memory/rooms/join — the engine's "Invite code not found." No
  *     room address was involved and memory_list_rooms cannot help a
@@ -870,6 +870,8 @@ function engineSilentOn404(env: ErrorEnvelope): boolean {
  * (3) No code — the router default, a foreign API, a proxy, or silence: the
  *     ENGINE did not answer this, so point at the endpoint and the base URL,
  *     not at rooms.
+ * (4) memory_history's chain read, with a code: the id is not a memory of this
+ *     account. No room address was involved.
  */
 function explain404(f: ApiFailure, env: ErrorEnvelope): string {
   if (f.path === "/memory/rooms/join") {
@@ -879,6 +881,16 @@ function explain404(f: ApiFailure, env: ErrorEnvelope): string {
       'the exact code (it starts with "mnvr_"), and if it is right, ask ' +
       "whoever sent it for a fresh one. memory_list_rooms will not help " +
       "here: the user is not a member yet. Do not retry the same code."
+    );
+  }
+  if (env.code !== undefined && isChainRead(f)) {
+    // Core answers the same for an unknown id, another account's, a secret's
+    // and a room entry's: the chain is looked up in the caller's own store.
+    return (
+      "Mnemoverse: no memory with this id in this account (404). Pass the id " +
+      "exactly as a result shows it. The id of an entry in a shared room is not " +
+      "found here either: such an entry cannot be replaced, so it has no " +
+      "history. Do not retry the same id."
     );
   }
   if (env.code === undefined) {
@@ -1079,6 +1091,10 @@ export function explainApiFailure(f: ApiFailure, wording?: Wording): string {
     guidance = explain404(f, env);
   } else if (f.status === 429) {
     guidance = explain429(f, env, resolved, now);
+  } else if ((f.status === 400 || f.status === 422) && isChainRead(f)) {
+    guidance =
+      `Mnemoverse: this is not a memory's id (${f.status}). Pass the id exactly ` +
+      "as the `id:` line of a result shows it. Do not retry the same value.";
   } else if (isEventDateRefusal(f, env)) {
     guidance =
       "Mnemoverse: nothing was stored, because the event date in `occurred_at` " +
@@ -1110,6 +1126,11 @@ export function explainApiFailure(f: ApiFailure, wording?: Wording): string {
   }
 
   return resolved.rawDetail ? `${guidance}\n\n${rawDetail(f)}` : guidance;
+}
+
+/** memory_history's request, `GET /memory/atoms/{id}/chain`. */
+function isChainRead(f: ApiFailure): boolean {
+  return f.method === "GET" && /^\/memory\/atoms\/[^/]+\/chain$/.test(f.path);
 }
 
 /** Core's validation 400 on a write whose ONLY refused argument is the event

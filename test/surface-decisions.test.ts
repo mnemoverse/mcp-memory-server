@@ -41,7 +41,7 @@ describe("tool annotations", () => {
 
   it("no tool reaches an open world", async () => {
     const { tools } = await mcp.client.listTools();
-    expect(tools).toHaveLength(11);
+    expect(tools).toHaveLength(12);
     for (const tool of tools) {
       expect(tool.annotations?.openWorldHint, tool.name).toBe(false);
     }

@@ -10,7 +10,7 @@
  * each part away in turn and checks that
  *
  *  - the package's own server (src/index.ts, what `npx` runs) or a server
- *    built with `registerMemoryTools` still lists all eleven tools,
+ *    built with `registerMemoryTools` still lists all twelve tools,
  *  - their schemas are the SDK's own answer, unchanged (draft-07, as 0.15.0
  *    served them), and
  *  - one line on stderr says why, once however many servers and listings
@@ -103,11 +103,11 @@ function dialects(tools: Tool[]): string[] {
   );
 }
 
-/** What every fallback leaves: the SDK's answer for all eleven tools. */
+/** What every fallback leaves: the SDK's answer for all twelve tools. */
 function expectSdkAnswer(tools: Tool[]): void {
-  expect(tools).toHaveLength(11);
+  expect(tools).toHaveLength(12);
   const found = dialects(tools);
-  expect(found).toHaveLength(22);
+  expect(found).toHaveLength(24);
   expect(new Set(found)).toEqual(new Set([DRAFT_07]));
 }
 
@@ -123,7 +123,7 @@ function expectOneWarning(why: RegExp): void {
 describe("control: with the SDK as installed", () => {
   it("every schema is 2020-12 and nothing is written to stderr or stdout", async () => {
     const tools = await listTwice(await packageServer());
-    expect(tools).toHaveLength(11);
+    expect(tools).toHaveLength(12);
     expect(new Set(dialects(tools))).toEqual(new Set(["(absent)"]));
     expect(stderr).toEqual([]);
     expect(stdout).toEqual([]);
@@ -132,7 +132,7 @@ describe("control: with the SDK as installed", () => {
 
 describe("a converter module a later SDK no longer has", () => {
   it.each([JSON_SCHEMA_COMPAT, ZOD_COMPAT])(
-    "%s cannot be loaded: the package's server still lists its eleven tools with the SDK's schemas, and one line on stderr says why",
+    "%s cannot be loaded: the package's server still lists its twelve tools with the SDK's schemas, and one line on stderr says why",
     async (missing) => {
       vi.doMock(missing, () => {
         throw Object.assign(new Error(`Cannot find module '${missing}'`), { code: "ERR_MODULE_NOT_FOUND" });

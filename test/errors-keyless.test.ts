@@ -95,6 +95,7 @@ describe("no key configured at all", () => {
       ["memory_read", { query: "x" }],
       ["memory_write", { content: "x" }],
       ["memory_stats", {}],
+      ["memory_history", { memory_id: "atom_1" }],
       ["memory_list_rooms", {}],
       ["vault_list", {}],
     ] as const) {

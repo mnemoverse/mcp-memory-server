@@ -118,11 +118,15 @@ describe("(c) every prose copy of the count says what tools.json says", () => {
   ];
   const numeral = NUMERALS[TOOLS_JSON.count];
 
-  /** The exact phrasings that carried the old count on 2026-09-25. A net for
-   *  the sentences that existed, not a proof about prose in general; if the
-   *  surface ever shrinks back to ten this list is what the true count reads
-   *  as, and the check needs rethinking rather than deleting. */
-  const STALE = ["ten tools", "same ten", "The ten memory tools", "all ten", "these ten"];
+  /** The exact phrasings that carried an old count: ten on 2026-09-25, eleven
+   *  before memory_history. A net for the sentences that existed, not a proof
+   *  about prose in general; if the surface ever shrinks back to one of these
+   *  this list is what the true count reads as, and the check needs rethinking
+   *  rather than deleting. */
+  const STALE = [
+    "ten tools", "same ten", "The ten memory tools", "all ten", "these ten",
+    "eleven tools", "same eleven", "all eleven", "these eleven",
+  ];
 
   it("tools.json's count has an English numeral this test knows", () => {
     expect(numeral, `no numeral for count ${TOOLS_JSON.count}`).toBeDefined();

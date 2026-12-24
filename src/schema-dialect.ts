@@ -24,7 +24,7 @@
  * converter and the same options plus `target: "draft-2020-12"` (the change
  * #2084 proposes), and then removes the `$schema` key. Everything else on a
  * listed tool (name, title, description, annotations, execution, `_meta`) is
- * what the SDK built. For this package's eleven tools the 2020-12 conversion
+ * what the SDK built. For this package's twelve tools the 2020-12 conversion
  * and the draft-07 one differ in the `$schema` line alone; the bodies are
  * byte-identical (test/schema-dialect.test.ts compares them).
  *
@@ -38,7 +38,7 @@
  * 2020-12 and a draft-07 one still works. The test compiles every schema
  * under both.
  *
- * WHICH TOOLS. Every tool on the server, not only the eleven registered by
+ * WHICH TOOLS. Every tool on the server, not only the twelve registered by
  * `registerMemoryTools`: a server that registers its own tools beside these
  * gets the same dialect for them. A tool whose schema the SDK's converter
  * cannot write in 2020-12 (a zod 3 schema: its converter has no 2020-12
@@ -69,7 +69,7 @@
  * unchanged (draft-07, as in 0.15.0) and one line on stderr says why, once
  * per process. stdout is the MCP channel, so nothing is written there.
  * test/schema-dialect-fallback.test.ts takes each of these away in turn and
- * checks that the server still lists its eleven tools. When the SDK passes
+ * checks that the server still lists its twelve tools. When the SDK passes
  * the target itself, the bare-SDK test in test/schema-dialect.test.ts fails.
  * The SDK would then write the 2020-12 URI, which this wrapper leaves out, so
  * the choice at that point is whether to keep the wrapper for that reason

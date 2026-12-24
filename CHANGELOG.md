@@ -71,6 +71,19 @@ git history and the GitHub releases are the record.
   Unix seconds and store a date in 1970. The date is set once, with the write.
   The result repeats the date that was sent. A call without `occurred_at` sends
   the same request as before.
+- **`memory_history`, a twelfth tool: every revision of one memory (#255).** It
+  takes the `memory_id` of any revision and lists them oldest to newest: the
+  text, the domain, the concepts, the date each was saved, what replaced what,
+  and which one is current. Read-only. A replaced memory is kept, not deleted,
+  and this is the way to see it even when reads hide it; until now
+  `include_history` could return a part of the history, never promise all of it.
+  When a revision is no longer available the answer names its id, and when that
+  leaves no current revision it says so. A long history leaves the text of the
+  oldest revisions out of the page and says how many; `structuredContent`
+  carries all of it. An entry in a shared room cannot be replaced, so it has no
+  history. Needs a memory service that serves
+  `GET /memory/atoms/{id}/chain`; an older one answers 404, and the error says
+  that the route is missing. The `memory_read` description mentions the tool.
 - **`memory_write` returns `duplicate_of`:** the id of the memory that already
   holds the same text, when the write was refused as an exact duplicate. A new
   optional field of its `outputSchema`.

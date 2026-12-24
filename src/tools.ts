@@ -1,5 +1,5 @@
 /**
- * The eleven tools (ten memory tools and vault_list), as one function any MCP server can register.
+ * The twelve tools (eleven memory tools and vault_list), as one function any MCP server can register.
  *
  * ADR-025 (mnemoverse-core): this package defines the MCP surface, and every
  * server that exposes Mnemoverse memory over MCP registers the SAME tools from
@@ -45,6 +45,7 @@ import {
   type RoomSummary,
 } from "./scope.js";
 import {
+  chainPath,
   graphRequestBody,
   readRequestBody,
   recentRequestBody,
@@ -416,6 +417,29 @@ const SUPERSEDES_MAX_ITEMS = 32;
  *  (OD-7), so there is no format to check, only inline safety. */
 const MAX_ID_CHARS = 200;
 
+/** A list of ids from the service, each normalised like `reason`
+ *  (structuredText), so one value serves the text and the structure. What is
+ *  not a usable id is left out. */
+function cleanIds(ids: unknown): string[] {
+  return Array.isArray(ids)
+    ? ids.flatMap((id) => structuredText(id, MAX_ID_CHARS) ?? [])
+    : [];
+}
+
+/** One revision as `GET /memory/atoms/{id}/chain` sends it (core:
+ *  ChainRevisionSchema). `supersedes` and `superseded_by` are omitted when
+ *  empty; there is no provenance and no event date on it. */
+interface ChainRevision {
+  id?: string;
+  content?: string;
+  domain?: string;
+  concepts?: string[];
+  created_at?: string;
+  supersedes?: unknown;
+  superseded_by?: string;
+  is_head?: boolean;
+}
+
 /** Longest `concept` the memory service accepts as a filter, on
  * POST /memory/recent (mnemoverse-core#1013) and on POST /memory/read
  * (mnemoverse-core#1020, same validation). A literal, not CORE_LIMITS: that
@@ -698,7 +722,7 @@ function roomsNotSearchedField(
 }
 
 /**
- * Register the eleven tools on `server`. Call once per server instance, before
+ * Register the twelve tools on `server`. Call once per server instance, before
  * any other tool is registered on it: the first thing this does is make the
  * server's `tools/list` describe every tool schema in JSON Schema 2020-12
  * (src/schema-dialect.ts, #189), which has to happen before the SDK installs
@@ -735,10 +759,10 @@ export function registerMemoryTools(
   // ANNOTATIONS, decided once for every server that registers these tools
   // (owner, 2026-09-21; the stdio server and the hosted connector had answered
   // both opposite ways):
-  //  - openWorldHint is false on all eleven. Every tool works on the user's own
+  //  - openWorldHint is false on all twelve. Every tool works on the user's own
   //    memory store and reaches nothing else; that the store sits behind an API
   //    does not make it an open world.
-  //  - destructiveHint is true only for a tool that deletes. None of these eleven
+  //  - destructiveHint is true only for a tool that deletes. None of these twelve
   //    does. Rating a memory moves its ranking signals and never alters or
   //    erases what was saved (see memory_feedback).
 
@@ -1035,14 +1059,7 @@ export function registerMemoryTools(
           : undefined;
       // Only well-formed ids, and only a non-empty list: an ordinary write
       // answers `superseded: []`, which is not worth a line or a field.
-      const superseded = Array.isArray(r.superseded)
-        ? r.superseded.flatMap((id) => {
-            // Same treatment as `reason`: control, bidi and zero-width
-            // characters normalised, one value for text and structure.
-            const clean = structuredText(id, MAX_ID_CHARS);
-            return clean === undefined ? [] : [clean];
-          })
-        : [];
+      const superseded = cleanIds(r.superseded);
       // Requested ids the answer does not confirm (exact string equality: ids
       // are opaque). The write itself is stored, so this is a sentence in the
       // text, not an error; `superseded` stays what core confirmed.
@@ -1051,12 +1068,9 @@ export function registerMemoryTools(
           ? r.superseded.filter((id): id is string => typeof id === "string")
           : [],
       );
-      const unconfirmed = (supersedes ?? [])
-        .filter((id) => !confirmed.has(id))
-        .flatMap((id) => {
-          const clean = structuredText(id, MAX_ID_CHARS);
-          return clean === undefined ? [] : [clean];
-        });
+      const unconfirmed = cleanIds(
+        (supersedes ?? []).filter((id) => !confirmed.has(id)),
+      );
       const optionalStructured = {
         ...(reasonStructured === undefined ? {} : { reason: reasonStructured }),
         ...(importanceStructured === undefined
@@ -1170,7 +1184,7 @@ export function registerMemoryTools(
     "memory_read",
     {
       description:
-        "Search long-term memory for user preferences, past decisions, project setup, people, or earlier context. The memory persists across sessions and across every AI tool the user has connected. It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. Returns matches ranked by relevance (or newest-first with order_by: 'recency'); each result carries an id; after the answer, memory_feedback takes these ids to record which memories helped. A correction is a fresh memory_write. Without supersedes it is stored alongside the earlier memory, which stays as it was; with supersedes, the earlier memory is marked replaced, is hidden from reads when the account hides replaced memories, and include_history returns it. No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API or with help from support.",
+        "Search long-term memory for user preferences, past decisions, project setup, people, or earlier context. The memory persists across sessions and across every AI tool the user has connected. It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. Returns matches ranked by relevance (or newest-first with order_by: 'recency'); each result carries an id; after the answer, memory_feedback takes these ids to record which memories helped. A correction is a fresh memory_write. Without supersedes it is stored alongside the earlier memory, which stays as it was; with supersedes, the earlier memory is marked replaced, is hidden from reads when the account hides replaced memories, and include_history returns it; memory_history lists every revision of one memory. No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API or with help from support.",
       inputSchema: {
         query: z
           .string()
@@ -3900,6 +3914,184 @@ export function registerMemoryTools(
         truncated,
         min_weight_applied: minWeightApplied,
       });
+    },
+  );
+
+  // --- Tool: memory_history ---
+
+  server.registerTool(
+    "memory_history",
+    {
+      description:
+        "List every revision of one memory, oldest to newest: what it said before each replacement, when each was saved, and which one is current. Takes the memory_id of any of its revisions, as memory_read or memory_list_recent shows it. A replaced memory is kept, not deleted, even when reads hide it. Covers your own memories only: an entry in a shared room cannot be replaced, so it has no history. Read-only.",
+      inputSchema: {
+        memory_id: z
+          .string()
+          .min(1)
+          .max(MAX_ID_CHARS)
+          .refine((v) => chainPath(v) !== undefined, {
+            message: "memory_id is not a memory's id",
+          })
+          .describe(
+            "The memory_id of any revision, exactly as a result shows it (the `id:` line).",
+          ),
+      },
+      outputSchema: {
+        revisions: z
+          .array(
+            z.object({
+              memory_id: MEMORY_ITEM_OUTPUT.memory_id,
+              content: MEMORY_ITEM_OUTPUT.content,
+              domain: MEMORY_ITEM_OUTPUT.domain,
+              concepts: MEMORY_ITEM_OUTPUT.concepts,
+              created_at: MEMORY_ITEM_OUTPUT.created_at,
+              supersedes: z
+                .array(z.string())
+                .optional()
+                .describe("Ids of the memories this revision replaced; absent when none."),
+              superseded_by: z
+                .string()
+                .optional()
+                .describe("Id of the memory that replaced this one; absent on the current one."),
+              is_current: z
+                .boolean()
+                .describe("True for the revision that nothing has replaced."),
+            }),
+          )
+          .describe(
+            "The revisions, oldest to newest. None is current when the one that replaced the last is no longer available, or was not reached.",
+          ),
+        dangling: z
+          .array(z.string())
+          .describe("Ids this history points to that are no longer available."),
+        truncated: z
+          .boolean()
+          .describe("True when the service stopped before the whole history was read."),
+      },
+      annotations: {
+        title: "Memory History",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ memory_id }) => {
+      const r = await apiFetch<{
+        revisions?: ChainRevision[];
+        dangling?: unknown;
+        truncated?: unknown;
+      }>(chainPath(memory_id) as string);
+
+      // Core answers with at least the revision asked for, and always sends
+      // `dangling` and `truncated`. Without either of those two a gap in the
+      // history would pass unsaid, so such a body is unreadable, not complete.
+      const chain = r?.revisions;
+      if (
+        !Array.isArray(chain) ||
+        chain.length === 0 ||
+        !Array.isArray(r?.dangling) ||
+        typeof r?.truncated !== "boolean" ||
+        chain.some(
+          (rev) =>
+            typeof rev?.id !== "string" ||
+            typeof rev?.content !== "string" ||
+            typeof rev?.domain !== "string" ||
+            typeof rev?.is_head !== "boolean",
+        )
+      ) {
+        return unreadableAnswerReply(
+          "The revision history",
+          "a list of revisions",
+          "this memory was never replaced",
+        );
+      }
+      const truncated = r.truncated;
+      const dangling = cleanIds(r.dangling);
+      const items: ReadItem[] = chain.map((rev) => ({
+        atom_id: rev.id,
+        content: rev.content,
+        domain: rev.domain,
+        concepts: rev.concepts,
+        created_at: rev.created_at,
+        superseded_by: rev.superseded_by,
+      }));
+      const supersedes = chain.map((rev) => cleanIds(rev.supersedes));
+
+      const linksOf = (i: number): string =>
+        (supersedes[i].length > 0 ? `\n   replaces ${supersedes[i].join(", ")}` : "") +
+        (chain[i].is_head ? "\n   current" : "");
+      const full = items.map((item, i) => formatReadItem(item, i) + linksOf(i));
+      // The same entry without its text and concepts, for a history too long
+      // for one page: the order, the dates and the links stay complete.
+      const brief = items.map(
+        (item, i) =>
+          formatReadItem({ ...item, content: "(text left out)", concepts: [] }, i) +
+          linksOf(i),
+      );
+
+      // The page budget memory_list_recent uses. The newest keep their text, so
+      // what is left out is the oldest, and the last entry always prints whole.
+      let used = brief.reduce((sum, e) => sum + e.length + 2, 0);
+      let firstFull = items.length;
+      while (firstFull > 0) {
+        const grown = used + full[firstFull - 1].length - brief[firstFull - 1].length;
+        if (firstFull < items.length && grown > LIST_PAGE_CHAR_BUDGET) break;
+        used = grown;
+        firstFull -= 1;
+      }
+
+      // Everything the entries cannot say for themselves goes BEFORE them: a cap
+      // cuts from the end, and no stored text can come first and speak for it.
+      const count = items.length;
+      const current = chain.findIndex((rev) => rev.is_head);
+      const orphan = items.findIndex((item) =>
+        dangling.includes(structuredText(item.superseded_by, MAX_ID_CHARS) ?? ""),
+      );
+      const neverReplaced =
+        count === 1 && current === 0 && dangling.length === 0 && !truncated;
+      const head = neverReplaced
+        ? "This memory has never been replaced: it has one revision."
+        : `${count} revision${count === 1 ? "" : "s"} of this memory, oldest to newest; dates are when each was saved.` +
+          (current !== -1
+            ? ` Number ${current + 1} is the current one.`
+            : orphan !== -1
+              ? ` None of them is current: number ${orphan + 1} was replaced by a memory that is no longer available.`
+              : " The current one is not among them.") +
+          (dangling.length > 0 ? ` No longer available: ${dangling.join(", ")}.` : "") +
+          (truncated
+            ? " This list is incomplete: the service stopped before the whole history was read. Asking again with the id of the first or the last entry can reach further."
+            : "") +
+          (firstFull > 0
+            ? ` The text of the oldest ${firstFull} is left out to keep this answer short; memory_read with include_history can return it.`
+            : "");
+
+      const entries = items.map((_, i) => (i < firstFull ? brief[i] : full[i]));
+      const domains = items.map((item) => item.domain);
+      return structured(
+        withEscapeLegendAt(
+          RECENT_CONCEPT_LITERAL_MAX,
+          withEscapeLegendAt(
+            MAX_DOMAIN_TAG_LITERAL,
+            capResult(
+              [head, ...entries].join("\n\n"),
+              "structuredContent carries every revision.",
+              capTail("", domains, conceptsNeedLegend(items)),
+            ),
+            ...domains,
+          ),
+          ...items.flatMap((item) => itemConcepts(item.concepts)),
+        ),
+        {
+          revisions: items.map((item, i) => ({
+            ...structuredReadItem(item),
+            ...(supersedes[i].length > 0 ? { supersedes: supersedes[i] } : {}),
+            is_current: chain[i].is_head as boolean,
+          })),
+          dangling,
+          truncated,
+        },
+      );
     },
   );
 }
