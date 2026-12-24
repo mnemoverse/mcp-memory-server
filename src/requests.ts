@@ -66,6 +66,7 @@ export interface WriteArgs {
   concepts?: string[];
   domain?: string;
   supersedes?: string[];
+  occurred_at?: string;
 }
 
 export interface GraphArgs {
@@ -207,6 +208,9 @@ export function writeRequestBody(a: WriteArgs, author?: WriteAuthor): Record<str
     // existing write body stays byte-identical. The tool's schema already
     // bounds it to 1-32 distinct UUIDs; core re-validates.
     ...(a.supersedes === undefined ? {} : { supersedes: a.supersedes }),
+    // The event date (core: WriteRequestSchema.occurred_at), sent verbatim and
+    // only when given; an empty string counts as none, as `since` does.
+    ...(a.occurred_at ? { occurred_at: a.occurred_at } : {}),
   };
 }
 

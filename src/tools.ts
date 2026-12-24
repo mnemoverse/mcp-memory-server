@@ -457,6 +457,14 @@ function conceptFilterField(description: string) {
 }
 
 /**
+ * An event date opens with a full calendar date. Checked here because core
+ * reads a bare number as Unix seconds: "2026" is accepted and stored as
+ * 1970-01-01T00:33:46Z, and a stored event date cannot be changed. Everything
+ * else about the value is core's to judge.
+ */
+const FULL_DATE_RE = /^\d{4}-\d{2}-\d{2}/;
+
+/**
  * The memory-item shape shared by memory_read's `outputSchema` and
  * memory_list_recent's (S5, structured-output plan): copied from the
  * connector's `memoryItemOutput` (mnemoverse-mcp-remote, src/tools/index.ts),
@@ -808,6 +816,22 @@ export function registerMemoryTools(
               " replaced memories stay recoverable with include_history. Not supported" +
               " in shared rooms (xroom: domains). 1 to 32 distinct ids.",
           ),
+        occurred_at: z
+          .string()
+          .max(40)
+          .refine((v) => v === "" || FULL_DATE_RE.test(v), {
+            message:
+              "occurred_at must start with a full date, e.g. 2026-11-04 or 2026-11-04T15:30:00+03:00",
+          })
+          .optional()
+          .describe(
+            "When the remembered thing happened, as an ISO-8601 date or instant" +
+              " (no offset = UTC). Pass it when the user states or clearly implies" +
+              " a time other than now: 'met Ada on 4 November' -> '2026-11-04'." +
+              " Omit it otherwise, and do not guess a date. Not for plans: a future" +
+              " value is refused, so put a planned date in `content`. It is set once," +
+              " with the write; the time of saving is recorded separately.",
+          ),
       },
       // Copied from the connector's `memoryWriteOutput` (mnemoverse-mcp-remote,
       // src/tools/index.ts), field for field and description for description,
@@ -859,7 +883,7 @@ export function registerMemoryTools(
         openWorldHint: false,
       },
     },
-    async ({ content, concepts, domain, supersedes }) => {
+    async ({ content, concepts, domain, supersedes, occurred_at }) => {
       // NO NORMALISATION HERE — deliberately, after a review found two ways it
       // breaks (2026-08-08). Trimming looked like an obvious win: domain names
       // are matched byte-for-byte in core, so " engineering" opens a permanent
@@ -910,7 +934,10 @@ export function registerMemoryTools(
       }>("/memory/write", {
         method: "POST",
         body: JSON.stringify(
-          writeRequestBody({ content, concepts, domain, supersedes }, author),
+          writeRequestBody(
+            { content, concepts, domain, supersedes, occurred_at },
+            author,
+          ),
         ),
       });
 
@@ -1036,6 +1063,8 @@ export function registerMemoryTools(
         }
         return structured(
           `Stored (importance: ${importance}). ID: ${r.atom_id}` +
+            // As sent: core's answer to a write does not repeat it.
+            (occurred_at ? `\nEvent date sent: ${safeInline(occurred_at)}` : "") +
             (superseded.length > 0 ? `\nReplaced: ${superseded.join(", ")}` : "") +
             (unconfirmed.length > 0
               ? `\nNot confirmed as replaced: ${unconfirmed.join(", ")}; they may still appear in reads.`
@@ -1612,7 +1641,7 @@ export function registerMemoryTools(
     "memory_list_recent",
     {
       description:
-        "List the NEWEST memories first — no search query needed. Semantic search answers 'what do I know about X'; this answers 'what happened lately': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. For what's new since you last looked, pass `since` (your last-seen time) with time_basis: 'added'; the default orders by each entry's own date, which differs only for imports and API writes that carry one. To list the latest entries carrying one concept, pass `concept`. Page through older entries with the returned cursor. Complete by construction WITHIN ONE SCOPE — nothing is skipped there, unlike a semantic search. A page is also bounded by SIZE: long entries make it shorter than `limit`, with a cursor for the rest — nothing is dropped. To catch up on a shared room you MUST pass its address as `domain`: rooms are separate stores and an unscoped call never covers them, though it names the ones you have (`rooms_not_searched`).",
+        "List the NEWEST memories first — no search query needed. Semantic search answers 'what do I know about X'; this answers 'what happened lately': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. For what's new since you last looked, pass `since` (your last-seen time) with time_basis: 'added'; the default orders by each entry's event date, or the time it was saved when it has none. To list the latest entries carrying one concept, pass `concept`. Page through older entries with the returned cursor. Complete by construction WITHIN ONE SCOPE — nothing is skipped there, unlike a semantic search. A page is also bounded by SIZE: long entries make it shorter than `limit`, with a cursor for the rest — nothing is dropped. To catch up on a shared room you MUST pass its address as `domain`: rooms are separate stores and an unscoped call never covers them, though it names the ones you have (`rooms_not_searched`).",
       inputSchema: {
         domain: z
           .string()
@@ -1641,7 +1670,7 @@ export function registerMemoryTools(
             z.enum(["event", "added"]).optional(),
           )
           .describe(
-            "Which time orders the feed and which time `since`, `until` and `cursor` read. 'event' (default): the entry's own date (occurred_at) when it has one, otherwise when it was saved; use it for 'what happened since X'. 'added': when the entry was saved to memory (created_at); use it for 'what was saved or added since X'. The two differ only for entries that carry their own date: imports and API/SDK writes that passed occurred_at. Memories saved with memory_write have none, so for them both give the same answer. Example: an import made yesterday of a note dated May is in yesterday's window only with 'added'. A cursor continues only the time_basis it was returned under: pass the same time_basis with it.",
+            "Which time orders the feed and which time `since`, `until` and `cursor` read. 'event' (default): the entry's own date (occurred_at) when it has one, otherwise when it was saved; use it for 'what happened since X'. 'added': when the entry was saved to memory (created_at); use it for 'what was saved or added since X'. The two differ only for entries written with occurred_at: a memory_write about something that happened earlier, or an import. Example: an import made yesterday of a note dated May is in yesterday's window only with 'added'. A cursor continues only the time_basis it was returned under: pass the same time_basis with it.",
           ),
         concept: conceptFilterField(
           "Only entries that carry this concept (at most 200 characters), matched exactly against the concepts shown on each entry: each entry prints its concepts as quoted literals, and you pass one without the quotes, spelled the way it shows ('Deploy' does not match 'deploy'). Combines with domain, since, until and time_basis. A cursor does not carry it: send the same concept with each page's cursor. Omit it for the unfiltered feed.",
@@ -2012,8 +2041,8 @@ export function registerMemoryTools(
             ? time_basis === "added"
               ? `Nothing was saved in ${where} since your watermark.`
               : `No entries in ${where} are dated at or after your watermark. ` +
-                `Entries saved since then with an earlier date of their own ` +
-                `(imports, API writes) are listed only with time_basis: 'added'.`
+                `Entries saved since then with an earlier event date ` +
+                `(occurred_at) are listed only with time_basis: 'added'.`
             : since || until || exclude_author
               ? `Nothing in ${where} matches within the given time/author filters.`
               : `No memories in ${where} yet.`;

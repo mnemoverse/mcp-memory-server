@@ -436,7 +436,7 @@ Restart the client after editing its config, then run the two-session check from
 
 | Tool | What it does |
 |------|-------------|
-| `memory_write` | Store a memory — insight, preference, lesson learned |
+| `memory_write` | Store a memory — insight, preference, lesson learned; optional `occurred_at` for when it happened |
 | `memory_read` | Search memories by natural language query (optional recency ordering, time bounds, author exclusion, one `concept`) |
 | `memory_list_recent` | List newest memories first — no query; `since`/`until` bounds (inclusive) on the event time or, with `time_basis: "added"`, the time saved, optionally only one `concept` + cursor paging |
 | `memory_feedback` | Rate a recalled memory as helpful or misleading, which re-ranks what comes back next |
@@ -629,7 +629,7 @@ What each tool sends:
 
 | Tool | Data sent |
 |---|---|
-| `memory_write` | the `content`, `concepts`, and `domain` you pass, and the `supersedes` ids when you pass them |
+| `memory_write` | the `content`, `concepts`, and `domain` you pass, and the `supersedes` ids and `occurred_at` when you pass them |
 | `memory_read` | the `query`, plus any filters: `domain`, `since`/`until`, `exclude_author`, `top_k`, `order_by`, `include_history`, `concept` |
 | `memory_list_recent` | the feed filters: `domain`, `since`/`until`, `time_basis`, `concept`, `exclude_author`, `limit`, `cursor` |
 | `memory_feedback` | the `memory_ids` being rated (sent to the API as `atom_ids`), the `outcome` score, and the `domain` when you pass one (a shared room's address) |

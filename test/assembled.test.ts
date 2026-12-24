@@ -764,8 +764,8 @@ const SITUATIONS: readonly Situation[] = [
       // it used to answer, for a room whose write had landed correctly.
       expect(text).toBe(
         "No entries in that room are dated at or after your watermark. " +
-          "Entries saved since then with an earlier date of their own " +
-          "(imports, API writes) are listed only with time_basis: 'added'.",
+          "Entries saved since then with an earlier event date " +
+          "(occurred_at) are listed only with time_basis: 'added'.",
       );
       // The room's own NAME is deliberately not printed: the address is already
       // in the caller's hand, and the name belongs to another principal.

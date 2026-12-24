@@ -111,7 +111,7 @@ Eleven tools in this local package. The hosted endpoint has [host-specific tool 
 
 | Tool | What it does |
 |---|---|
-| `memory_write` | Store a memory: an insight, a preference, a lesson learned |
+| `memory_write` | Store a memory: an insight, a preference, a lesson learned; optional `occurred_at` for when it happened |
 | `memory_read` | Search memories by natural language query, with optional recency ordering, time bounds and author exclusion |
 | `memory_list_recent` | List the newest memories first, no query; `since` and `until` bounds (by when it happened, or with `time_basis: "added"` by when it was saved) plus an optional exact `concept` filter and cursor paging |
 | `memory_feedback` | Rate recalled memories as helpful or not; the rating changes the order of the next recall |

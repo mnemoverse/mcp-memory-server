@@ -10,8 +10,8 @@
  *     description inside the 1,024 characters some hosts cut at;
  *   - `time_basis: ""` is absent, as `cursor: ""` and `since: ""` are;
  *   - the empty answer with a watermark is true under both bases: under the
- *     default it may not say "nothing new", because an import saved after the
- *     watermark with an earlier date of its own is outside that window;
+ *     default it may not say "nothing new", because an entry saved after the
+ *     watermark with an earlier event date is outside that window;
  *   - the cursor hint names the basis under "added", so a model that follows
  *     it does not get core's cross-basis 400;
  *   - when the model does send a cursor with the other basis, core's own
@@ -85,8 +85,8 @@ describe("an empty feed with a watermark", () => {
 
     expect(text).toContain(
       "No entries in your own domains are dated at or after your watermark. " +
-        "Entries saved since then with an earlier date of their own " +
-        "(imports, API writes) are listed only with time_basis: 'added'.",
+        "Entries saved since then with an earlier event date " +
+        "(occurred_at) are listed only with time_basis: 'added'.",
     );
     expect(text).not.toContain("Nothing new");
   });

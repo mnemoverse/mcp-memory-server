@@ -56,6 +56,29 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+### Added
+
+- **`memory_write` takes `occurred_at`: when the remembered thing happened.**
+  Optional, an ISO 8601 date or instant; without an offset it is read as UTC.
+  Reads already filter and order by this date (`since`, `until`, `time_basis`),
+  but a memory written over MCP could not carry one. The parameter description
+  asks the model to pass it only when the user states or clearly implies a time
+  other than now, and not to guess. It works in shared rooms too. The memory
+  service refuses a date before 1970 or more than 5 minutes in the future; the
+  error then says that nothing was stored and that a planned date belongs in
+  `content`. A value that does not start with a full date (`2026`, `20261104`)
+  is refused before any request is made, because the service would read it as
+  Unix seconds and store a date in 1970. The date is set once, with the write.
+  The result repeats the date that was sent. A call without `occurred_at` sends
+  the same request as before.
+
+### Changed
+
+- **`memory_list_recent` no longer says that memories saved with
+  `memory_write` have no date of their own.** Its description, `time_basis` and
+  the text of an empty feed now name the event date (`occurred_at`) instead of
+  listing which clients can set one.
+
 ## [0.21.0] — 2026-12-19
 
 Minor: `memory_read` gains one optional parameter, and the structured item of

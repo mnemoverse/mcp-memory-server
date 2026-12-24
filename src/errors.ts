@@ -254,6 +254,9 @@ export interface ErrorEnvelope {
   /** `details.daily_used` on the same 429: what the account has used in the
    *  day. Present only when it is a whole number of zero or more. */
   dailyUsed?: number;
+  /** The arguments a validation 400 refuses, from `details.errors[].loc`:
+   *  the name after "body" or "path". Identifiers only, each once. */
+  refusedArguments?: string[];
 }
 
 /** An ISO 8601 date and time, with or without an offset, and nothing else.
@@ -285,6 +288,21 @@ function readResetAt(raw: unknown): string | null | undefined {
 /** A count the engine sent as a whole number of zero or more; nothing else. */
 function wholeCount(raw: unknown): number | undefined {
   return typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0 ? raw : undefined;
+}
+
+/** `details.errors`, as {@link ErrorEnvelope.refusedArguments} documents it.
+ *  An entry this cannot name makes the whole list unknown, so that "the only
+ *  argument refused" is never said on a partial reading. */
+function readRefusedArguments(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const names = new Set<string>();
+  for (const e of raw as unknown[]) {
+    const loc = (e as { loc?: unknown } | null)?.loc;
+    const name: unknown = Array.isArray(loc) ? loc[1] : undefined;
+    if (typeof name !== "string" || !/^\w{1,64}$/.test(name)) return undefined;
+    names.add(name);
+  }
+  return [...names];
 }
 
 /**
@@ -342,8 +360,9 @@ function validatedKeysUrl(raw: unknown): string | undefined {
  * 404-vs-404 test in this repo pins the nested form, so both are real.
  *
  * `details` (plural, a sibling of `code`/`message`/`retryable`) is read here
- * too, for `reason` and `keys_url`, the two supersede ids, and the daily
- * limit's `reset_at`, `daily_limit` and `daily_used`. Anything else inside
+ * too, for `reason` and `keys_url`, the two supersede ids, the daily
+ * limit's `reset_at`, `daily_limit` and `daily_used`, and the argument names
+ * in a validation error's `errors`. Anything else inside
  * it is ignored silently: this parser reads a fixed, named set of fields and
  * has no way to tell a future field the engine adds from noise, so silence is
  * the only honest answer for either one.
@@ -391,6 +410,10 @@ export function parseErrorEnvelope(body: string): ErrorEnvelope {
       ...(() => {
         const dailyUsed = wholeCount(details?.daily_used);
         return dailyUsed !== undefined ? { dailyUsed } : {};
+      })(),
+      ...(() => {
+        const refusedArguments = readRefusedArguments(details?.errors);
+        return refusedArguments !== undefined ? { refusedArguments } : {};
       })(),
     };
   };
@@ -1056,6 +1079,14 @@ export function explainApiFailure(f: ApiFailure, wording?: Wording): string {
     guidance = explain404(f, env);
   } else if (f.status === 429) {
     guidance = explain429(f, env, resolved, now);
+  } else if (isEventDateRefusal(f, env)) {
+    guidance =
+      "Mnemoverse: nothing was stored, because the event date in `occurred_at` " +
+      `was refused (${f.status}). It must be a real ISO-8601 date or instant, not ` +
+      "before 1970-01-01 and not in the future; without an offset it is read as " +
+      "UTC. For something planned, leave `occurred_at` out and put the date in " +
+      "`content`. Otherwise write again with the date it happened, or without " +
+      "`occurred_at`.";
   } else if (f.status === 400 || f.status === 422) {
     guidance =
       "Mnemoverse: the engine rejected the CONTENTS of this request " +
@@ -1079,6 +1110,19 @@ export function explainApiFailure(f: ApiFailure, wording?: Wording): string {
   }
 
   return resolved.rawDetail ? `${guidance}\n\n${rawDetail(f)}` : guidance;
+}
+
+/** Core's validation 400 on a write whose ONLY refused argument is the event
+ *  date. Named here because the generic 400 sends the reader to a detail that
+ *  a host can switch off (`wording.rawDetail`). */
+function isEventDateRefusal(f: ApiFailure, env: ErrorEnvelope): boolean {
+  return (
+    (f.status === 400 || f.status === 422) &&
+    f.method === "POST" &&
+    f.path === "/memory/write" &&
+    env.refusedArguments?.length === 1 &&
+    env.refusedArguments[0] === "occurred_at"
+  );
 }
 
 /**
