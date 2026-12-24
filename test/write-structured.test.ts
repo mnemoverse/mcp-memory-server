@@ -39,7 +39,7 @@ beforeEach(() => {
 const WRITE = "POST /memory/write";
 
 describe("memory_write: tools/list carries the output schema", () => {
-  it("declares stored, memory_id, reason, importance, with stored+memory_id required", async () => {
+  it("declares stored, memory_id, reason, importance, duplicate_of, with stored+memory_id required", async () => {
     const { tools } = await mcp.client.listTools();
     const write = tools.find((t) => t.name === "memory_write");
     expect(write?.outputSchema).toBeDefined();
@@ -48,6 +48,7 @@ describe("memory_write: tools/list carries the output schema", () => {
       required?: string[];
     };
     expect(Object.keys(schema.properties ?? {}).sort()).toEqual([
+      "duplicate_of",
       "importance",
       "memory_id",
       "reason",

@@ -1,5 +1,5 @@
 /**
- * The eleven tools (ten memory tools and vault_list), as one function any MCP server can register.
+ * The twelve tools (eleven memory tools and vault_list), as one function any MCP server can register.
  *
  * ADR-025 (mnemoverse-core): this package defines the MCP surface, and every
  * server that exposes Mnemoverse memory over MCP registers the SAME tools from
@@ -45,6 +45,7 @@ import {
   type RoomSummary,
 } from "./scope.js";
 import {
+  chainPath,
   graphRequestBody,
   readRequestBody,
   recentRequestBody,
@@ -416,6 +417,29 @@ const SUPERSEDES_MAX_ITEMS = 32;
  *  (OD-7), so there is no format to check, only inline safety. */
 const MAX_ID_CHARS = 200;
 
+/** A list of ids from the service, each normalised like `reason`
+ *  (structuredText), so one value serves the text and the structure. What is
+ *  not a usable id is left out. */
+function cleanIds(ids: unknown): string[] {
+  return Array.isArray(ids)
+    ? ids.flatMap((id) => structuredText(id, MAX_ID_CHARS) ?? [])
+    : [];
+}
+
+/** One revision as `GET /memory/atoms/{id}/chain` sends it (core:
+ *  ChainRevisionSchema). `supersedes` and `superseded_by` are omitted when
+ *  empty; there is no provenance and no event date on it. */
+interface ChainRevision {
+  id?: string;
+  content?: string;
+  domain?: string;
+  concepts?: string[];
+  created_at?: string;
+  supersedes?: unknown;
+  superseded_by?: string;
+  is_head?: boolean;
+}
+
 /** Longest `concept` the memory service accepts as a filter, on
  * POST /memory/recent (mnemoverse-core#1013) and on POST /memory/read
  * (mnemoverse-core#1020, same validation). A literal, not CORE_LIMITS: that
@@ -457,6 +481,32 @@ function conceptFilterField(description: string) {
 }
 
 /**
+ * Why a write was not stored, read from core's `reason`.
+ *
+ * `exact_duplicate` is all the hosted service answers since 2026-12-20. The
+ * two similarity refusals come from the gate an older or self-hosted core can
+ * still run, in its own words for a room and for any other domain. Anything
+ * else claims no mechanism.
+ */
+function refusalKind(
+  reason: unknown,
+): "exact_duplicate" | "similar" | "similar_in_room" | "other" {
+  if (typeof reason !== "string") return "other";
+  if (reason === "exact_duplicate") return "exact_duplicate";
+  if (reason.startsWith("Below importance threshold")) return "similar";
+  if (reason.startsWith("Refused as a duplicate: by embedding")) return "similar_in_room";
+  return "other";
+}
+
+/**
+ * An event date opens with a full calendar date. Checked here because core
+ * reads a bare number as Unix seconds: "2026" is accepted and stored as
+ * 1970-01-01T00:33:46Z, and a stored event date cannot be changed. Everything
+ * else about the value is core's to judge.
+ */
+const FULL_DATE_RE = /^\d{4}-\d{2}-\d{2}/;
+
+/**
  * The memory-item shape shared by memory_read's `outputSchema` and
  * memory_list_recent's (S5, structured-output plan): copied from the
  * connector's `memoryItemOutput` (mnemoverse-mcp-remote, src/tools/index.ts),
@@ -491,6 +541,12 @@ const MEMORY_ITEM_OUTPUT = {
     .optional()
     .describe(
       "UTC creation instant, ISO-8601; absent on legacy memories without a timestamp.",
+    ),
+  occurred_at: z
+    .string()
+    .optional()
+    .describe(
+      "UTC instant the remembered thing happened, ISO-8601; present only when the write gave one.",
     ),
   author: z
     .string()
@@ -672,7 +728,7 @@ function roomsNotSearchedField(
 }
 
 /**
- * Register the eleven tools on `server`. Call once per server instance, before
+ * Register the twelve tools on `server`. Call once per server instance, before
  * any other tool is registered on it: the first thing this does is make the
  * server's `tools/list` describe every tool schema in JSON Schema 2020-12
  * (src/schema-dialect.ts, #189), which has to happen before the SDK installs
@@ -709,10 +765,10 @@ export function registerMemoryTools(
   // ANNOTATIONS, decided once for every server that registers these tools
   // (owner, 2026-09-21; the stdio server and the hosted connector had answered
   // both opposite ways):
-  //  - openWorldHint is false on all eleven. Every tool works on the user's own
+  //  - openWorldHint is false on all twelve. Every tool works on the user's own
   //    memory store and reaches nothing else; that the store sits behind an API
   //    does not make it an open world.
-  //  - destructiveHint is true only for a tool that deletes. None of these eleven
+  //  - destructiveHint is true only for a tool that deletes. None of these twelve
   //    does. Rating a memory moves its ranking signals and never alters or
   //    erases what was saved (see memory_feedback).
 
@@ -759,7 +815,7 @@ export function registerMemoryTools(
     "memory_write",
     {
       description:
-        "Store a long-term memory that persists across sessions and across every AI tool the user has connected to Mnemoverse. Suited to durable information: a stated preference, a decision, a fact about people, roles or project setup, a lesson learned; transient chatter that only matters this turn does not belong here. Never store passwords, API keys, payment data, MFA codes, government IDs, or health records. Behavior: outside shared rooms, a novelty gate refuses a write the embedder cannot tell apart from a memory already stored in the same domain, so the result tells you whether the memory was stored or refused. Write `content` as a self-contained statement that still makes sense when recalled out of context. To correct a memory you have checked is outdated, pass its memory_id in supersedes.",
+        "Store a long-term memory that persists across sessions and across every AI tool the user has connected to Mnemoverse. Suited to durable information: a stated preference, a decision, a fact about people, roles or project setup, a lesson learned; transient chatter that only matters this turn does not belong here. Never store passwords, API keys, payment data, MFA codes, government IDs, or health records. Behavior: the result says whether the memory was stored. The hosted service refuses a write as a duplicate only when its exact text is already saved in the same domain, and then names that memory. Write `content` as a self-contained statement that still makes sense when recalled out of context. To correct a memory you have checked is outdated, pass its memory_id in supersedes.",
       inputSchema: {
         content: z
           .string()
@@ -808,6 +864,24 @@ export function registerMemoryTools(
               " replaced memories stay recoverable with include_history. Not supported" +
               " in shared rooms (xroom: domains). 1 to 32 distinct ids.",
           ),
+        occurred_at: z
+          .string()
+          .max(40)
+          .refine((v) => v === "" || FULL_DATE_RE.test(v), {
+            message:
+              "occurred_at must start with a full date, e.g. 2026-11-04 or 2026-11-04T15:30:00+03:00." +
+              " If only the month or year is known, omit it and put the date in `content`.",
+          })
+          .optional()
+          .describe(
+            "When a one-time event happened, as a full ISO-8601 date or instant" +
+              " (no offset = UTC). Pass it only when you know the exact day: 'met Ada" +
+              " on 4 November 2026' -> '2026-11-04'. For an event earlier today, pass" +
+              " it only with a stated time. Omit it when only a month or year is" +
+              " known, for a fact that is still true ('at Acme since 2019'), and for" +
+              " plans (a future value is refused): put those dates in `content`. Reads" +
+              " can order and filter by it, and it cannot be changed later.",
+          ),
       },
       // Copied from the connector's `memoryWriteOutput` (mnemoverse-mcp-remote,
       // src/tools/index.ts), field for field and description for description,
@@ -823,9 +897,7 @@ export function registerMemoryTools(
       outputSchema: {
         stored: z
           .boolean()
-          .describe(
-            "Whether the memory passed the novelty gate and was stored.",
-          ),
+          .describe("Whether the memory was stored."),
         memory_id: z
           .string()
           .nullable()
@@ -836,13 +908,19 @@ export function registerMemoryTools(
           .string()
           .optional()
           .describe(
-            'The memory service\'s own explanation of this outcome, quoted as sent — when stored is false this is the ONLY statement of WHY, e.g. "Below importance threshold (0.047 < 0.1)". Ordinary text is preserved exactly; only control, bidi, zero-width, and repeated-whitespace characters are normalized before display, and the value is capped at 400 characters. Absent when the service sent no explanation, or when nothing remains after that normalization.',
+            'The memory service\'s own explanation: "exact_duplicate" when the same text is already saved in the domain; an older or self-hosted service can also refuse a near-duplicate ("Below importance threshold (0.047 < 0.1)"). Ordinary text is preserved exactly; only control, bidi, zero-width, and repeated-whitespace characters are normalized before display, and the value is capped at 400 characters. Absent when none was sent or nothing remains.',
           ),
         importance: z
           .number()
           .optional()
           .describe(
-            "Novelty score for this write (0-1): how much it adds over the nearest memories already saved in the same domain. Outside shared rooms, a write that scores below the service's importance threshold is not stored, and `reason` says why when the service sends one. The score is approximate and can read lower for non-English text. It is not a verdict on whether the memory was worth keeping. Absent when the service sent no score.",
+            "Novelty score for this write (0-1): how much it adds over the nearest memories already saved in the same domain. The hosted service does not score writes and sends 1. An older or self-hosted service can refuse a write that scores low; that score is approximate and not a verdict on whether the memory was worth keeping. Absent on an exact duplicate, and when the service sent no score.",
+          ),
+        duplicate_of: z
+          .string()
+          .optional()
+          .describe(
+            "Identifier of the memory that already holds this exact text. Present only when reason is exact_duplicate.",
           ),
         superseded: z
           .array(z.string())
@@ -859,7 +937,7 @@ export function registerMemoryTools(
         openWorldHint: false,
       },
     },
-    async ({ content, concepts, domain, supersedes }) => {
+    async ({ content, concepts, domain, supersedes, occurred_at }) => {
       // NO NORMALISATION HERE — deliberately, after a review found two ways it
       // breaks (2026-08-08). Trimming looked like an obvious win: domain names
       // are matched byte-for-byte in core, so " engineering" opens a permanent
@@ -906,11 +984,15 @@ export function registerMemoryTools(
         atom_id?: string | null;
         importance?: number;
         reason?: string;
+        duplicate_of?: unknown;
         superseded?: unknown;
       }>("/memory/write", {
         method: "POST",
         body: JSON.stringify(
-          writeRequestBody({ content, concepts, domain, supersedes }, author),
+          writeRequestBody(
+            { content, concepts, domain, supersedes, occurred_at },
+            author,
+          ),
         ),
       });
 
@@ -957,7 +1039,7 @@ export function registerMemoryTools(
           : "unknown";
 
       // `Server reason:` is a VERBATIM label, and safeInline made it a lie on
-      // every occurrence: core's only rejection reason is
+      // every occurrence: core's similarity refusal reads
       // "Below importance threshold (0.412 < 0.500)", whose parentheses and `<`
       // are outside the sanitiser's charset — so the relay read "Below importance
       // threshold 0.412 0.500", with the comparison operator and both delimiters
@@ -985,14 +1067,7 @@ export function registerMemoryTools(
           : undefined;
       // Only well-formed ids, and only a non-empty list: an ordinary write
       // answers `superseded: []`, which is not worth a line or a field.
-      const superseded = Array.isArray(r.superseded)
-        ? r.superseded.flatMap((id) => {
-            // Same treatment as `reason`: control, bidi and zero-width
-            // characters normalised, one value for text and structure.
-            const clean = structuredText(id, MAX_ID_CHARS);
-            return clean === undefined ? [] : [clean];
-          })
-        : [];
+      const superseded = cleanIds(r.superseded);
       // Requested ids the answer does not confirm (exact string equality: ids
       // are opaque). The write itself is stored, so this is a sentence in the
       // text, not an error; `superseded` stays what core confirmed.
@@ -1001,12 +1076,9 @@ export function registerMemoryTools(
           ? r.superseded.filter((id): id is string => typeof id === "string")
           : [],
       );
-      const unconfirmed = (supersedes ?? [])
-        .filter((id) => !confirmed.has(id))
-        .flatMap((id) => {
-          const clean = structuredText(id, MAX_ID_CHARS);
-          return clean === undefined ? [] : [clean];
-        });
+      const unconfirmed = cleanIds(
+        (supersedes ?? []).filter((id) => !confirmed.has(id)),
+      );
       const optionalStructured = {
         ...(reasonStructured === undefined ? {} : { reason: reasonStructured }),
         ...(importanceStructured === undefined
@@ -1036,6 +1108,8 @@ export function registerMemoryTools(
         }
         return structured(
           `Stored (importance: ${importance}). ID: ${r.atom_id}` +
+            // As sent: core's answer to a write does not repeat it.
+            (occurred_at ? `\nEvent date sent: ${safeInline(occurred_at)}` : "") +
             (superseded.length > 0 ? `\nReplaced: ${superseded.join(", ")}` : "") +
             (unconfirmed.length > 0
               ? `\nNot confirmed as replaced: ${unconfirmed.join(", ")}; they may still appear in reads.`
@@ -1048,85 +1122,71 @@ export function registerMemoryTools(
           },
         );
       }
-      // NOT STORED. The old wording ("Filtered — …") named the mechanism but
-      // never the outcome, so a caller could read it as a soft success and move
-      // on. In dogfooding this ate a CORRECTION to a wrong fact: the stale
-      // version stayed as the only record, and looked more authoritative for
-      // having no competitor (2026-08-07).
-      //
-      // The ADVICE was wrong until 2026-08-08, and wrong in a way that made
-      // things worse. It told the caller to rewrite the content as a cleaner
-      // factual statement — but the gate scores GEOMETRIC NOVELTY against the
-      // nearest existing atom in the same domain, not phrasing or factuality.
-      // "Below importance threshold" means TOO SIMILAR TO SOMETHING ALREADY
-      // STORED. A rewrite of the same fact therefore produces a near-identical
-      // embedding, scores the same or lower, and is rejected again — and the old
-      // text ended with "write it again", so a compliant agent looped. It was
-      // anti-correlated with the mechanism in exactly the case it was written
-      // for: a correction, which is by nature similar to what it corrects.
-      // WHAT IS CONDITIONAL HERE, stated exactly, because a previous
-      // version of this comment claimed more than the code does.
-      //
-      // Conditional: the SERVER'S VERDICT and the SCORE. `Server reason:`
-      // is printed only when `reason` came back, and `Novelty score` only
-      // when a numeric `importance` did — a live surface answers
-      // `{"stored":false}` with neither, and quoting a verdict nobody sent
-      // would be a claim on zero evidence.
-      //
-      // Unconditional: the MECHANISM sentence below, and it is not derived
-      // from this response. It is a statement about core: `/memory/write`
-      // refuses for exactly one reason — the importance gate, scoring
-      // geometric novelty against the nearest existing atom in the same
-      // domain, with "Below importance threshold (x < y)" as its only text
-      // (two branches in memory_engine, one reason). The BATCH endpoint has
-      // other failure paths; this client does not call it. So for any
-      // rejection this client can receive, that sentence is true whether or
-      // not the server bothered to say why. The earlier comment here read
-      // "the cause is named only when the server named it", which describes
-      // a draft that did not carry this sentence at all.
-      //
-      // NOT PRESENT AT ALL: a prediction about the retry. "Rewording will
-      // score the same or lower" was asserted as fact and is probably
-      // BACKWARDS — novelty decreases with similarity to the blocking
-      // memory, so a reworded sentence is usually LESS similar and scores
-      // HIGHER. And delete-then-write advice an earlier draft carried was
-      // impossible for a room write even when memory_delete still existed:
-      // the blocker is a room atom, which that tool could not touch either
-      // (reviews, 2026-08-08). Deletion is administrative-only now
-      // (2026-08-20), so this message never suggests it at all.
+      // NOT STORED: the outcome first, so it cannot be read as a soft success,
+      // then only what the server said. The mechanism and the advice depend on
+      // `reason`, and after an exact duplicate also on what else was sent.
+      const nothingReplaced =
+        supersedes !== undefined
+          ? " Nothing was replaced either: the memories listed in `supersedes` are unchanged."
+          : "";
+      const refusal = refusalKind(r.reason);
+      if (refusal === "exact_duplicate") {
+        const duplicateOf = structuredText(r.duplicate_of, MAX_ID_CHARS);
+        // Core applies nothing from a duplicate write: not its concepts or event
+        // date to the memory it matches, and no replacement either, even of that
+        // same memory. A caller who sent one of them may want a change, and only
+        // a different text can carry it.
+        const notApplied = new Intl.ListFormat("en").format([
+          ...(concepts?.length ? ["concepts"] : []),
+          ...(occurred_at ? ["event date"] : []),
+          ...(supersedes !== undefined ? ["`supersedes` list"] : []),
+        ]);
+        const inRoom = isRoomDomain(domain);
+        return structured(
+          `NOT STORED — this exact text is already saved in this ${inRoom ? "room" : "domain"}` +
+            (duplicateOf === undefined ? "" : ` (ID: ${duplicateOf})`) +
+            (notApplied === ""
+              ? ". Nothing new was stored, and there is no need to write it again."
+              : `. Nothing was changed: this write's ${notApplied} did not apply.` +
+                " To make a change, write the fact in different words" +
+                (inRoom
+                  ? "; a room entry cannot be replaced."
+                  : " and list the ids it replaces in `supersedes`.")),
+          // No `importance`: core sends 1, which would read as "entirely new".
+          {
+            stored: false,
+            memory_id: null,
+            reason: "exact_duplicate",
+            ...(duplicateOf === undefined ? {} : { duplicate_of: duplicateOf }),
+          },
+        );
+      }
+      const why = {
+        similar:
+          " Writes are gated on how much a memory adds over what is already in the" +
+          " same domain, so a near-duplicate is refused. If the point is genuinely" +
+          " new, write what is DIFFERENT rather than restating the whole fact.",
+        similar_in_room:
+          " Restatements are allowed in rooms — this one was refused only" +
+          " because it is indistinguishable by embedding from a message" +
+          " already there. Similarity is judged on roughly the first 500" +
+          " tokens, so a long message that OPENS like an earlier one can" +
+          " land here even when its body differs: lead with what is new.",
+        other: reasonQuote ? "" : " The service gave no reason.",
+      }[refusal];
       return structured(
-        `NOT STORED — nothing was saved.` +
-          (supersedes !== undefined
-            ? ` Nothing was replaced either: the memories listed in \`supersedes\` are unchanged.`
-            : ``) +
-          (reasonQuote ? ` Server reason: ${reasonQuote}.` : ``) +
-          (importance === "unknown"
-            ? ``
+        "NOT STORED — nothing was saved." +
+          nothingReplaced +
+          (reasonQuote ? ` Server reason: ${reasonQuote}.` : "") +
+          (refusal === "other" || importance === "unknown"
+            ? ""
             : ` Novelty score ${importance}. The score is approximate (it can` +
-              ` read lower for non-English text), so read it as a rough hint` +
-              ` about similarity, not as a judgement of whether this memory was` +
-              ` worth keeping.`) +
-          (isRoomDomain(domain)
-            ? // ROOM RULE (core#482, 2026-08-13). A room is a message bus:
-              // the second agent's job is to receive a restatement of what
-              // the first was told, so a briefing or a status summary STORES
-              // here. Only a write the embedder cannot distinguish from one
-              // already present is refused. Telling a caller to "write the
-              // delta" in a room would be advice against the room's purpose.
-              ` Restatements are allowed in rooms — this one was refused only` +
-              ` because it is indistinguishable by embedding from a message` +
-              ` already there. Similarity is judged on roughly the first 500` +
-              ` tokens, so a long message that OPENS like an earlier one can` +
-              ` land here even when its body differs: lead with what is new.`
-            : ` Writes are gated on how much a memory adds over what is already in the` +
-              ` same domain, so a near-duplicate is refused. If the point is genuinely` +
-              ` new, write what is DIFFERENT rather than restating the whole fact.`),
+              " read lower for non-English text), so read it as a rough hint" +
+              " about similarity, not as a judgement of whether this memory was" +
+              " worth keeping.") +
+          why,
         // `memory_id` is a literal null on a refusal, per the field's own
-        // description ("null when it was not stored"); the connector's refusal
-        // fixtures carry `atom_id: null` as well. The connector forwards
-        // `res.atom_id` on both verdicts; this package does not forward an id
-        // for a write that was not stored, since a refusal carrying one would
-        // be a body this client cannot vouch for.
+        // description. An id on a body that says "not stored" is not forwarded.
         { stored: false, memory_id: null, ...optionalStructured },
       );
     },
@@ -1138,7 +1198,7 @@ export function registerMemoryTools(
     "memory_read",
     {
       description:
-        "Search long-term memory for user preferences, past decisions, project setup, people, or earlier context. The memory persists across sessions and across every AI tool the user has connected. It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. Returns matches ranked by relevance (or newest-first with order_by: 'recency'); each result carries an id; after the answer, memory_feedback takes these ids to record which memories helped. A correction is a fresh memory_write. Without supersedes it is stored alongside the earlier memory, which stays as it was, unless it is too close to an existing memory, in which case the write is refused; with supersedes, the earlier memory is marked replaced, is hidden from reads when the account hides replaced memories, and include_history returns it. No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API or with help from support.",
+        "Search long-term memory for user preferences, past decisions, project setup, people, or earlier context. The memory persists across sessions and across every AI tool the user has connected. It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. Returns matches ranked by relevance (or newest-first with order_by: 'recency'); each result carries an id; after the answer, memory_feedback takes these ids to record which memories helped. A correction is a fresh memory_write. Without supersedes it is stored alongside the earlier memory, which stays as it was; with supersedes, the earlier memory is marked replaced, is hidden from reads when the account hides replaced memories, and include_history returns it; memory_history lists every revision of one memory. No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API or with help from support.",
       inputSchema: {
         query: z
           .string()
@@ -1612,7 +1672,7 @@ export function registerMemoryTools(
     "memory_list_recent",
     {
       description:
-        "List the NEWEST memories first — no search query needed. Semantic search answers 'what do I know about X'; this answers 'what happened lately': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. For what's new since you last looked, pass `since` (your last-seen time) with time_basis: 'added'; the default orders by each entry's own date, which differs only for imports and API writes that carry one. To list the latest entries carrying one concept, pass `concept`. Page through older entries with the returned cursor. Complete by construction WITHIN ONE SCOPE — nothing is skipped there, unlike a semantic search. A page is also bounded by SIZE: long entries make it shorter than `limit`, with a cursor for the rest — nothing is dropped. To catch up on a shared room you MUST pass its address as `domain`: rooms are separate stores and an unscoped call never covers them, though it names the ones you have (`rooms_not_searched`).",
+        "List the NEWEST memories first — no search query needed. Semantic search answers 'what do I know about X'; this answers 'what happened lately': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. For what's new since you last looked, pass `since` (your last-seen time) with time_basis: 'added'; the default orders by each entry's event date, or the time it was saved when it has none. To list the latest entries carrying one concept, pass `concept`. Page through older entries with the returned cursor. Complete by construction WITHIN ONE SCOPE — nothing is skipped there, unlike a semantic search. A page is also bounded by SIZE: long entries make it shorter than `limit`, with a cursor for the rest — nothing is dropped. To catch up on a shared room you MUST pass its address as `domain`: rooms are separate stores and an unscoped call never covers them, though it names the ones you have (`rooms_not_searched`).",
       inputSchema: {
         domain: z
           .string()
@@ -1624,7 +1684,7 @@ export function registerMemoryTools(
           .string()
           .optional()
           .describe(
-            "Only entries at/after this ISO-8601 instant (inclusive; naive = UTC), on the time `time_basis` names: by default the entry's own date (occurred_at) when it has one, otherwise when it was saved (created_at); with time_basis 'added', when it was saved. For 'what is new since I last looked?' pass time_basis 'added': under the default, an import made after your watermark of notes dated before it falls outside the window.",
+            "Only entries at/after this ISO-8601 instant (inclusive; naive = UTC), on the time `time_basis` names: by default the entry's own date (occurred_at) when it has one, otherwise when it was saved (created_at); with time_basis 'added', when it was saved. For 'what is new since I last looked?' pass time_basis 'added': under the default, an entry saved after your watermark about something dated before it falls outside the window.",
           ),
         until: z
           .string()
@@ -1641,7 +1701,7 @@ export function registerMemoryTools(
             z.enum(["event", "added"]).optional(),
           )
           .describe(
-            "Which time orders the feed and which time `since`, `until` and `cursor` read. 'event' (default): the entry's own date (occurred_at) when it has one, otherwise when it was saved; use it for 'what happened since X'. 'added': when the entry was saved to memory (created_at); use it for 'what was saved or added since X'. The two differ only for entries that carry their own date: imports and API/SDK writes that passed occurred_at. Memories saved with memory_write have none, so for them both give the same answer. Example: an import made yesterday of a note dated May is in yesterday's window only with 'added'. A cursor continues only the time_basis it was returned under: pass the same time_basis with it.",
+            "Which time orders the feed and which time `since`, `until` and `cursor` read. 'event' (default): the entry's own date (occurred_at) when it has one, otherwise when it was saved; use it for 'what happened since X'. 'added': when the entry was saved to memory (created_at); use it for 'what was saved or added since X'. The two differ only for entries written with occurred_at: a memory_write about something that happened earlier, or an import. Example: an import made yesterday of a note dated May is in yesterday's window only with 'added'. A cursor continues only the time_basis it was returned under: pass the same time_basis with it.",
           ),
         concept: conceptFilterField(
           "Only entries that carry this concept (at most 200 characters), matched exactly against the concepts shown on each entry: each entry prints its concepts as quoted literals, and you pass one without the quotes, spelled the way it shows ('Deploy' does not match 'deploy'). Combines with domain, since, until and time_basis. A cursor does not carry it: send the same concept with each page's cursor. Omit it for the unfiltered feed.",
@@ -2012,8 +2072,8 @@ export function registerMemoryTools(
             ? time_basis === "added"
               ? `Nothing was saved in ${where} since your watermark.`
               : `No entries in ${where} are dated at or after your watermark. ` +
-                `Entries saved since then with an earlier date of their own ` +
-                `(imports, API writes) are listed only with time_basis: 'added'.`
+                `Entries saved since then with an earlier event date ` +
+                `(occurred_at) are listed only with time_basis: 'added'.`
             : since || until || exclude_author
               ? `Nothing in ${where} matches within the given time/author filters.`
               : `No memories in ${where} yet.`;
@@ -2802,7 +2862,7 @@ export function registerMemoryTools(
     "memory_create_room",
     {
       description:
-        "Create a SHARED memory room — a space OTHER people's assistants can read, and write too when their membership scope is read_write, across the AI tools members connect to Mnemoverse. Members can access the room's existing history, including memories saved before they joined; joining does not expose their private account memory. Use when the user wants to share context or collaborate with someone else (e.g. 'make a room for me and my teammate'). Returns the room's address; pass that address as the `domain` on memory_write/memory_read to use it, and on memory_list_recent to catch up on what others added. People join through an invite minted with memory_invite_to_room.",
+        "Create a SHARED memory room — a space OTHER people's assistants can read, and write too when their membership scope is read_write, across the AI tools members connect to Mnemoverse. Members can access the room's existing history, including memories saved before they joined; joining does not expose their private account memory. Use when the user wants to share context or collaborate with someone else (e.g. 'make a room for me and my teammate'). Returns the room's address; pass that address as the `domain` on memory_write/memory_read to use it, and on memory_list_recent with time_basis 'added' to catch up on what others added. People join through an invite minted with memory_invite_to_room.",
       inputSchema: {
         name: z
           .string()
@@ -2864,7 +2924,7 @@ export function registerMemoryTools(
       const text =
         address && roomId
           ? `Created shared room ${roomName}. Address: ${address}\n` +
-            `Use it now: pass domain="${address}" on memory_write / memory_read, and on memory_list_recent to catch up on what others added.\n` +
+            `Use it now: pass domain="${address}" on memory_write / memory_read, and on memory_list_recent with time_basis "added" to catch up on what others added.\n` +
             (roomId
               ? `To add someone: call memory_invite_to_room with room_id="${roomId}".`
               : "")
@@ -3171,10 +3231,10 @@ export function registerMemoryTools(
         !address || !roomId
           ? `The server did not return a room address — retry, or check that your API key is set.`
           : verdict === "read_write"
-            ? `Use it: pass domain="${address}" on memory_write / memory_read to read and write the shared room, and on memory_list_recent to catch up on what is new.`
+            ? `Use it: pass domain="${address}" on memory_write / memory_read to read and write the shared room, and on memory_list_recent with time_basis "added" to catch up on what is new.`
             : verdict === "read"
-              ? `Use it: pass domain="${address}" on memory_read or memory_list_recent to read it; this membership is read-only, so memory_write to that address will be refused.`
-              : `Use it: pass domain="${address}" on memory_read or memory_list_recent to read it — the server did not report this membership's write access, so whether memory_write to that address would succeed is unknown.`;
+              ? `Use it: pass domain="${address}" on memory_read or memory_list_recent to read it (to catch up on what is new, pass time_basis "added" to memory_list_recent); this membership is read-only, so memory_write to that address will be refused.`
+              : `Use it: pass domain="${address}" on memory_read or memory_list_recent to read it (to catch up on what is new, pass time_basis "added" to memory_list_recent) — the server did not report this membership's write access, so whether memory_write to that address would succeed is unknown.`;
       // No usable address or room_id: the reply is the same text as before
       // this schema existed (the prefix line plus the degrade sentence), now
       // isError: true, since there is no honest structuredContent for a join
@@ -3868,6 +3928,190 @@ export function registerMemoryTools(
         truncated,
         min_weight_applied: minWeightApplied,
       });
+    },
+  );
+
+  // --- Tool: memory_history ---
+
+  server.registerTool(
+    "memory_history",
+    {
+      description:
+        "List every revision of one memory, oldest to newest: what it said before each replacement, when each was saved, and which one is current. Use it when the user asks what a memory said before or when it changed. Takes the memory_id of any of its revisions, as memory_read or memory_list_recent shows it. A replaced memory is kept, not deleted, even when reads hide it. Covers your own memories only: an entry in a shared room cannot be replaced, so it has no history. Read-only.",
+      inputSchema: {
+        memory_id: z
+          .string()
+          .min(1)
+          .max(MAX_ID_CHARS)
+          .refine((v) => chainPath(v) !== undefined, {
+            message: "memory_id is not a memory's id",
+          })
+          .describe(
+            "The memory_id of any revision, exactly as a result shows it (the `id:` line).",
+          ),
+      },
+      outputSchema: {
+        revisions: z
+          .array(
+            z.object({
+              memory_id: MEMORY_ITEM_OUTPUT.memory_id,
+              content: MEMORY_ITEM_OUTPUT.content,
+              domain: MEMORY_ITEM_OUTPUT.domain,
+              concepts: MEMORY_ITEM_OUTPUT.concepts,
+              created_at: MEMORY_ITEM_OUTPUT.created_at,
+              supersedes: z
+                .array(z.string())
+                .optional()
+                .describe("Ids of the memories this revision replaced; absent when none."),
+              superseded_by: z
+                .string()
+                .optional()
+                .describe("Id of the memory that replaced this one; absent on the current one."),
+              is_current: z
+                .boolean()
+                .describe("True for the revision that nothing has replaced."),
+            }),
+          )
+          .describe(
+            "The revisions, oldest to newest. None is current when the one that replaced the last is no longer available, or was not reached.",
+          ),
+        dangling: z
+          .array(z.string())
+          .describe("Ids this history points to that are no longer available."),
+        truncated: z
+          .boolean()
+          .describe("True when the service stopped before the whole history was read."),
+      },
+      annotations: {
+        title: "Memory History",
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ memory_id }) => {
+      const r = await apiFetch<{
+        revisions?: ChainRevision[];
+        dangling?: unknown;
+        truncated?: unknown;
+      }>(chainPath(memory_id) as string);
+
+      // Core answers with at least the revision asked for, and always sends
+      // `dangling` and `truncated`. Without either of those two a gap in the
+      // history would pass unsaid, so such a body is unreadable, not complete.
+      const chain = r?.revisions;
+      if (
+        !Array.isArray(chain) ||
+        chain.length === 0 ||
+        !Array.isArray(r?.dangling) ||
+        typeof r?.truncated !== "boolean" ||
+        chain.some(
+          (rev) =>
+            typeof rev?.id !== "string" ||
+            typeof rev?.content !== "string" ||
+            typeof rev?.domain !== "string" ||
+            typeof rev?.is_head !== "boolean",
+        )
+      ) {
+        return unreadableAnswerReply(
+          "The revision history",
+          "a list of revisions",
+          "this memory was never replaced",
+        );
+      }
+      const truncated = r.truncated;
+      const dangling = cleanIds(r.dangling);
+      const items: ReadItem[] = chain.map((rev) => ({
+        atom_id: rev.id,
+        content: rev.content,
+        domain: rev.domain,
+        concepts: rev.concepts,
+        created_at: rev.created_at,
+        superseded_by: rev.superseded_by,
+      }));
+      const supersedes = chain.map((rev) => cleanIds(rev.supersedes));
+
+      const linksOf = (i: number): string =>
+        (supersedes[i].length > 0 ? `\n   replaces ${supersedes[i].join(", ")}` : "") +
+        (chain[i].is_head ? "\n   current" : "");
+      const full = items.map((item, i) => formatReadItem(item, i) + linksOf(i));
+      // The same entry without its text and concepts, for a history too long
+      // for one page: the order, the dates and the links stay complete.
+      const brief = items.map(
+        (item, i) =>
+          formatReadItem({ ...item, content: "(text left out)", concepts: [] }, i) +
+          linksOf(i),
+      );
+
+      // The page budget memory_list_recent uses. The newest keep their text, so
+      // what is left out is the oldest, and the last entry always prints whole.
+      let used = brief.reduce((sum, e) => sum + e.length + 2, 0);
+      let firstFull = items.length;
+      while (firstFull > 0) {
+        const grown = used + full[firstFull - 1].length - brief[firstFull - 1].length;
+        if (firstFull < items.length && grown > LIST_PAGE_CHAR_BUDGET) break;
+        used = grown;
+        firstFull -= 1;
+      }
+
+      // Everything the entries cannot say for themselves goes BEFORE them, since a
+      // cap cuts from the end. A stored text prints as it was written, so it can
+      // imitate an entry, number and "current" line included. The header therefore
+      // names a revision by its id as well as by its number.
+      const named = (i: number): string => {
+        const id = structuredText(items[i].atom_id, MAX_ID_CHARS);
+        return `${i + 1}${id === undefined ? "" : ` (id: ${id})`}`;
+      };
+      const count = items.length;
+      const current = chain.findIndex((rev) => rev.is_head);
+      const orphan = items.findIndex((item) =>
+        dangling.includes(structuredText(item.superseded_by, MAX_ID_CHARS) ?? ""),
+      );
+      const neverReplaced =
+        count === 1 && current === 0 && dangling.length === 0 && !truncated;
+      const head = neverReplaced
+        ? `This memory has never been replaced. Its one revision is number ${named(current)}.`
+        : `${count} revision${count === 1 ? "" : "s"} of this memory, oldest to newest; dates are when each was saved.` +
+          (current !== -1
+            ? ` Number ${named(current)} is the current one.`
+            : orphan !== -1
+              ? ` None of them is current: number ${named(orphan)} was replaced by a memory that is no longer available.`
+              : " The current one is not among them.") +
+          (dangling.length > 0 ? ` No longer available: ${dangling.join(", ")}.` : "") +
+          (truncated
+            ? " This list is incomplete: the service stopped before the whole history was read. Asking again with the id of the first or the last entry can reach further."
+            : "") +
+          (firstFull > 0
+            ? ` The text of the oldest ${firstFull} is left out to keep this answer short; structuredContent carries it.`
+            : "");
+
+      const entries = items.map((_, i) => (i < firstFull ? brief[i] : full[i]));
+      const domains = items.map((item) => item.domain);
+      return structured(
+        withEscapeLegendAt(
+          RECENT_CONCEPT_LITERAL_MAX,
+          withEscapeLegendAt(
+            MAX_DOMAIN_TAG_LITERAL,
+            capResult(
+              [head, ...entries].join("\n\n"),
+              "structuredContent carries every revision.",
+              capTail("", domains, conceptsNeedLegend(items)),
+            ),
+            ...domains,
+          ),
+          ...items.flatMap((item) => itemConcepts(item.concepts)),
+        ),
+        {
+          revisions: items.map((item, i) => ({
+            ...structuredReadItem(item),
+            ...(supersedes[i].length > 0 ? { supersedes: supersedes[i] } : {}),
+            is_current: chain[i].is_head as boolean,
+          })),
+          dangling,
+          truncated,
+        },
+      );
     },
   );
 }

@@ -10,7 +10,7 @@
 
 Shared rooms let several agents work from one memory.
 
-All the MCP tools of this server: `memory_write`, `memory_read`, `memory_list_recent`, `memory_feedback`, `memory_stats`, `memory_graph`, `memory_create_room`, `memory_invite_to_room`, `memory_join_room`, `memory_list_rooms` and `vault_list`. [Tools](#tools) says what each one does, and [`tools.json`](./tools.json) lists them with their full descriptions.
+All the MCP tools of this server: `memory_write`, `memory_read`, `memory_history`, `memory_list_recent`, `memory_feedback`, `memory_stats`, `memory_graph`, `memory_create_room`, `memory_invite_to_room`, `memory_join_room`, `memory_list_rooms` and `vault_list`. [Tools](#tools) says what each one does, and [`tools.json`](./tools.json) lists them with their full descriptions.
 
 `@mnemoverse/mcp-memory-server` is the MIT-licensed MCP server for the hosted Mnemoverse memory engine.
 
@@ -200,7 +200,7 @@ Zed also accepts the URL itself (`"url": "https://mcp.mnemoverse.com/mcp"`) and 
 
 First ask the agent to call `memory_stats` and inspect the actual response. A successful result confirms read access, including an empty account. Visible tools alone do not. If you only wanted to connect memory, you can stop here; writing has not been tested.
 
-For a save-and-recall test you want to run, choose a harmless true fact, then ask the agent to save it with `memory_write` in a domain such as `setup-check`. Check the tool result before treating the fact as saved. `NOT STORED` or `stored: false` means no new memory was saved: keep the returned reason, do not assume it was a duplicate, and do not retry writes blindly.
+For a save-and-recall test you want to run, choose a harmless true fact, then ask the agent to save it with `memory_write` in a domain such as `setup-check`. Check the tool result before treating the fact as saved. `NOT STORED` or `stored: false` means no new memory was saved. The reason `exact_duplicate` means the same text is already saved, and the result names that memory; for any other reason, keep it as returned, do not assume a duplicate, and do not retry writes blindly.
 
 After a successful write, open a **new chat / new session** and ask the agent to call `memory_read` for that fact in the same domain.
 
@@ -436,8 +436,9 @@ Restart the client after editing its config, then run the two-session check from
 
 | Tool | What it does |
 |------|-------------|
-| `memory_write` | Store a memory — insight, preference, lesson learned |
+| `memory_write` | Store a memory — insight, preference, lesson learned; optional `occurred_at` for when it happened |
 | `memory_read` | Search memories by natural language query (optional recency ordering, time bounds, author exclusion, one `concept`) |
+| `memory_history` | List every revision of one memory, oldest to newest, with the current one marked |
 | `memory_list_recent` | List newest memories first — no query; `since`/`until` bounds (inclusive) on the event time or, with `time_basis: "added"`, the time saved, optionally only one `concept` + cursor paging |
 | `memory_feedback` | Rate a recalled memory as helpful or misleading, which re-ranks what comes back next |
 | `memory_stats` | Check how many memories stored, which domains exist |
@@ -520,7 +521,7 @@ saw and diff it against what the server serves today, by version.
 Every `inputSchema` and `outputSchema` is JSON Schema 2020-12, the dialect MCP
 assumes when a schema names none, and names none (#189).
 
-The list above is the current surface: eleven tools, each declaring all four hints.
+The list above is the current surface: twelve tools, each declaring all four hints.
 The hosted connector at `mcp.mnemoverse.com/mcp` registers tools from this package
 at the version it pins, then applies its own host profile. For ChatGPT that profile
 withholds `vault_list`; it is a connector-layer filter, not a configurable tool
@@ -629,8 +630,9 @@ What each tool sends:
 
 | Tool | Data sent |
 |---|---|
-| `memory_write` | the `content`, `concepts`, and `domain` you pass, and the `supersedes` ids when you pass them |
+| `memory_write` | the `content`, `concepts`, and `domain` you pass, and the `supersedes` ids and `occurred_at` when you pass them |
 | `memory_read` | the `query`, plus any filters: `domain`, `since`/`until`, `exclude_author`, `top_k`, `order_by`, `include_history`, `concept` |
+| `memory_history` | the `memory_id`, in the address of a GET with no request body |
 | `memory_list_recent` | the feed filters: `domain`, `since`/`until`, `time_basis`, `concept`, `exclude_author`, `limit`, `cursor` |
 | `memory_feedback` | the `memory_ids` being rated (sent to the API as `atom_ids`), the `outcome` score, and the `domain` when you pass one (a shared room's address) |
 | `memory_create_room` | the room `name` and `description` |

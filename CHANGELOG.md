@@ -56,6 +56,92 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+## [0.22.0] — 2026-12-24
+
+Minor: one tool is added (`memory_history`), `memory_write` gains one optional
+parameter (`occurred_at`), and its output gains one optional field
+(`duplicate_of`). The structured item of `memory_read` and `memory_list_recent`
+gains one optional field (`occurred_at`). No tool, no existing parameter and no
+annotation is removed, renamed or retyped; a call that does not pass
+`occurred_at` sends the same request as before. The text changes for a refused
+write and for an entry that has an event date.
+
+A client that keeps the output schemas it read from 0.21 must list the tools
+again: they allow no unknown fields, so it rejects an item that carries
+`occurred_at` and a write answer that carries `duplicate_of`.
+
+### Added
+
+- **`memory_write` takes `occurred_at`: when the remembered thing happened.**
+  Optional, an ISO 8601 date or instant; without an offset it is read as UTC.
+  Reads already filter and order by this date (`since`, `until`, `time_basis`),
+  but a memory written over MCP could not carry one. The parameter description
+  asks for it only for a one-time event whose exact day is known; a month or a
+  year alone, a fact that is still true and a plan belong in `content`, because
+  the date cannot be changed later. It works in shared rooms too. The memory
+  service refuses a date before 1970 or more than 5 minutes in the future; the
+  error then says that nothing was stored and that a planned date belongs in
+  `content`. A value that does not start with a full date (`2026`, `20261104`)
+  is refused before any request is made, because the service would read it as
+  Unix seconds and store a date in 1970. The result repeats the date that was
+  sent. A self-hosted memory service from before this field may refuse a write
+  that carries it.
+- **`memory_read` and `memory_list_recent` show the event date.** An entry that
+  has one now reads `happened 2026-11-04 · saved 2026-12-24 09:15Z` where it used
+  to show the saved date alone, so a feed ordered by event date no longer looks
+  out of order. A date given without a time prints as a date; one with a time
+  prints to the minute in UTC, as the saved date does. The structured item
+  carries it as `occurred_at`, a new optional field. An entry without an event
+  date is unchanged. Memories imported with a date show it too.
+- **`memory_history`, a twelfth tool: every revision of one memory (#255).** It
+  takes the `memory_id` of any revision and lists them oldest to newest: the
+  text, the domain, the concepts, the date each was saved, what replaced what,
+  and which one is current. Read-only. A replaced memory is kept, not deleted,
+  and this is the way to see it even when reads hide it; until now
+  `include_history` could return a part of the history, never promise all of it.
+  When a revision is no longer available the answer names its id, and when that
+  leaves no current revision it says so. The first line names the current
+  revision by id, because a stored text can imitate an entry. A long history
+  leaves the text of the oldest revisions out of the page and says how many;
+  `structuredContent` carries all of it. An entry in a shared room cannot be
+  replaced, so it has no history. Needs a memory service that serves
+  `GET /memory/atoms/{id}/chain`; an older one answers 404, and the error says
+  that the route is missing. The `memory_read` description mentions the tool.
+- **`memory_write` returns `duplicate_of`:** the id of the memory that already
+  holds the same text, when the write was refused as an exact duplicate. A new
+  optional field of its `outputSchema`.
+- **`/shared`: `ApiError.envelope` gains `refusedArguments`,** the names of the
+  arguments a validation error refused. Optional.
+
+### Changed
+
+- **`memory_list_recent` no longer says that memories saved with
+  `memory_write` have no date of their own.** Its description, `time_basis` and
+  the text of an empty feed now name the event date (`occurred_at`) instead of
+  listing which clients can set one.
+- **Room guidance names the saved time.** The answers of `memory_create_room`
+  and `memory_join_room`, and the description of the first, tell a member to
+  catch up with `memory_list_recent` and `time_basis: "added"`. A room entry can
+  now carry an event date, and one that is earlier than the reader's last look
+  is missing from a feed ordered by event date.
+- **A refused write says what happened.** The hosted service now refuses a write
+  as a duplicate only when its exact text is already saved in the same domain or
+  shared room; a similar memory is stored. This package still answered that
+  near-duplicates are refused, printed a novelty score of 1.00 and advised
+  writing only what is different. For an exact duplicate it now says that the
+  text is already saved, gives that memory's id, and says that nothing new was
+  stored and there is no need to write it again. When concepts, an event date or
+  `supersedes` were sent, it says instead that they did not apply, and how to make
+  the change: the fact in different words, with the ids it replaces in
+  `supersedes` (a room entry cannot be replaced). In
+  `structuredContent` such an answer carries `duplicate_of` and no
+  `importance`. The old text stays for a self-hosted or older service that
+  gives a similarity reason. A refusal with another reason, or with none, no
+  longer names a mechanism or prints a score.
+- **The descriptions of `memory_write` and `memory_read` no longer say that a
+  similar memory is refused.** The same goes for the `stored`, `reason` and
+  `importance` fields, the README, `llms.txt` and `llms-install.md`.
+
 ## [0.21.0] — 2026-12-19
 
 Minor: `memory_read` gains one optional parameter, and the structured item of

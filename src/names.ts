@@ -20,7 +20,7 @@
  *   - `"проект:acme"` and `"план:acme"` both rendered as `:acme` — one lossy
  *     transform, two distinct stores, one output string. A whitespace-only
  *     domain rendered as the empty string, i.e. as no name at all.
- *   - Core's only write-rejection reason, `"Below importance threshold (0.412 <
+ *   - Core's similarity refusal of a write, `"Below importance threshold (0.412 <
  *     0.500)"`, was relayed under the label `Server reason:` as
  *     `Below importance threshold 0.412 0.500` — the comparison operator and
  *     both delimiters deleted from a quote that claims to be verbatim.
@@ -353,7 +353,7 @@ export function withEscapeLegendAt(
  * service chose, and it reaches a caller's context unquoted, so it must be
  * stripped of the same instruction-hiding character classes `safeInline`
  * strips for a display string, while leaving ORDINARY text untouched,
- * because core's only write-rejection reason,
+ * because core's similarity refusal of a write,
  * `"Below importance threshold (0.047 < 0.1)"`, must survive with its
  * parentheses and `<` intact, which `safeInline` itself does not guarantee
  * (it deletes both; see the block comment at the top of `src/render.ts`).

@@ -66,6 +66,7 @@ export interface WriteArgs {
   concepts?: string[];
   domain?: string;
   supersedes?: string[];
+  occurred_at?: string;
 }
 
 export interface GraphArgs {
@@ -187,6 +188,22 @@ export function graphRequestBody(a: GraphArgs): Record<string, unknown> {
 }
 
 /**
+ * memory_history: the path of one memory's revision chain, or undefined for an
+ * id that cannot be one path segment. The id is encoded, so `a?b` or `a#b`
+ * stays inside its segment. Three values encoding does not contain: a "/",
+ * because a server decodes %2F before it matches a route; "." and "..", which
+ * a URL parser removes; and a lone surrogate, which cannot be encoded.
+ */
+export function chainPath(id: string): string | undefined {
+  if (id === "" || id === "." || id === ".." || id.includes("/")) return undefined;
+  try {
+    return `/memory/atoms/${encodeURIComponent(id)}/chain`;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * memory_write. `"general"` is the server-side default made explicit, and is
  * what 0.8.0 sent — NOT a normalisation of the caller's value.
  *
@@ -207,6 +224,9 @@ export function writeRequestBody(a: WriteArgs, author?: WriteAuthor): Record<str
     // existing write body stays byte-identical. The tool's schema already
     // bounds it to 1-32 distinct UUIDs; core re-validates.
     ...(a.supersedes === undefined ? {} : { supersedes: a.supersedes }),
+    // The event date (core: WriteRequestSchema.occurred_at), sent verbatim and
+    // only when given; an empty string counts as none, as `since` does.
+    ...(a.occurred_at ? { occurred_at: a.occurred_at } : {}),
   };
 }
 

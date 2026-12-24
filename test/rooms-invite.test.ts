@@ -112,22 +112,27 @@ describe("room guidance names memory_list_recent", () => {
   it("memory_create_room's description and reply", async () => {
     const { tools } = await mcp.client.listTools();
     expect(tools.find((t) => t.name === "memory_create_room")?.description).toContain(
-      "on memory_list_recent to catch up on what others added",
+      "on memory_list_recent with time_basis 'added' to catch up on what others added",
     );
     mcp.on(CREATE, ROOM);
     const text = await mcp.callText("memory_create_room", { name: "team" });
-    expect(text).toContain("and on memory_list_recent to catch up on what others added");
+    expect(text).toContain(
+      'and on memory_list_recent with time_basis "added" to catch up on what others added',
+    );
   });
 
   it("memory_join_room offers it to every scope, and write only to read_write", async () => {
     mcp.on(JOIN, { ...ROOM, scope: "read_write", already_member: false });
     expect(await mcp.callText("memory_join_room", { code: "mnvr_a" })).toContain(
-      "and on memory_list_recent to catch up on what is new",
+      'and on memory_list_recent with time_basis "added" to catch up on what is new',
     );
     mcp.reset();
     mcp.on(JOIN, { ...ROOM, scope: "read", already_member: false });
     const readOnly = await mcp.callText("memory_join_room", { code: "mnvr_b" });
     expect(readOnly).toContain("on memory_read or memory_list_recent to read it");
+    // An entry whose event date is earlier than the reader's last look is only
+    // in a feed ordered by the time it was saved.
+    expect(readOnly).toContain('pass time_basis "added" to memory_list_recent');
     expect(readOnly).toContain("memory_write to that address will be refused");
     mcp.reset();
     mcp.on(JOIN, { ...ROOM, already_member: false });

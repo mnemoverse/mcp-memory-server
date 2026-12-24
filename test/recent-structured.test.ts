@@ -92,6 +92,7 @@ describe("memory_list_recent: tools/list carries the output schema", () => {
       "created_at",
       "domain",
       "memory_id",
+      "occurred_at",
     ]);
     expect(itemSchema?.required).toEqual(["memory_id", "content", "domain"]);
 

@@ -105,7 +105,7 @@ describe("what a connecting client is actually told", () => {
     expect(mcp.client.getInstructions()).toBe(SERVER_INSTRUCTIONS);
   });
 
-  it("advertises eleven tools by their public names — no delete tool on this surface", async () => {
+  it("advertises twelve tools by their public names — no delete tool on this surface", async () => {
     // memory_delete / memory_delete_domain removed 2026-08-20: deletion was
     // withdrawn from the agent-facing surface to an administrative REST-only
     // operation (see CHANGELOG). This surface never exposes a delete tool.
@@ -114,6 +114,7 @@ describe("what a connecting client is actually told", () => {
       "memory_create_room",
       "memory_feedback",
       "memory_graph",
+      "memory_history",
       "memory_invite_to_room",
       "memory_join_room",
       "memory_list_recent",
@@ -711,7 +712,7 @@ describe("the load-bearing sentences, as returned", () => {
     mcp.on(WRITE, {
       stored: false,
       importance: 0.412,
-      // Core's only rejection reason. safeInline relayed it as "Below importance
+      // Core's similarity refusal. safeInline relayed it as "Below importance
       // threshold 0.412 0.500" — the `<` and both parentheses deleted from a
       // quote whose label promises it is verbatim, leaving two unlabelled
       // numbers in an order-only relation.
@@ -1247,7 +1248,7 @@ describe("the room usage line names what the scope actually allows", () => {
     const text = await mcp.callText("memory_join_room", { code: "mnvr_abc" });
 
     expect(text).toContain(
-      'Use it: pass domain="xroom:room_01ABC" on memory_write / memory_read to read and write the shared room, and on memory_list_recent to catch up on what is new.',
+      'Use it: pass domain="xroom:room_01ABC" on memory_write / memory_read to read and write the shared room, and on memory_list_recent with time_basis "added" to catch up on what is new.',
     );
   });
 
@@ -1793,17 +1794,14 @@ describe("a result body this client cannot read is never an absence claim", () =
     expect(result.text).not.toContain("NOT STORED");
   });
 
-  it("memory_write: an explicit stored:false keeps the refusal AND its mechanism", async () => {
-    // The guard must narrow to bodies that said nothing — a body that really
-    // said `false` is core speaking, and the near-duplicate sentence is true
-    // for every rejection this client can receive.
+  it("memory_write: an explicit stored:false is a refusal, with no mechanism the server did not name", async () => {
+    // The guard must narrow to bodies that said nothing: a body that really
+    // said `false` is core speaking.
     mcp.on(WRITE, { stored: false });
 
     const text = await mcp.callText("memory_write", { content: "x" });
 
-    expect(text.startsWith("NOT STORED — nothing was saved.")).toBe(true);
-    expect(text).toContain("a near-duplicate is refused");
-    expect(text).not.toContain("does not recognise");
+    expect(text).toBe("NOT STORED — nothing was saved. The service gave no reason.");
   });
 
   it("genuinely empty arrays keep their plain answers — the guard does not overreach", async () => {

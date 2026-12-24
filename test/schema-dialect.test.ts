@@ -110,9 +110,9 @@ describe("tools/list on the package's own server: JSON Schema 2020-12 (#189)", (
     await harness.close();
   });
 
-  it("lists eleven tools, each with an inputSchema and an outputSchema (22 schemas)", () => {
-    expect(tools).toHaveLength(11);
-    expect(schemasOf(tools)).toHaveLength(22);
+  it("lists twelve tools, each with an inputSchema and an outputSchema (24 schemas)", () => {
+    expect(tools).toHaveLength(12);
+    expect(schemasOf(tools)).toHaveLength(24);
   });
 
   it("no schema declares a dialect, so each is 2020-12 by the MCP default", () => {
@@ -205,7 +205,7 @@ describe("serveToolSchemasIn2020_12: calling order and composition", () => {
     expect(() => registerMemoryTools(server, NEVER_CALLED)).not.toThrow();
     const client = await connect(server);
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(11);
+    expect(tools).toHaveLength(12);
     expect(schemasOf(tools).filter(([, s]) => "$schema" in s)).toEqual([]);
     await server.close();
   });
@@ -277,7 +277,7 @@ describe("serveToolSchemasIn2020_12: calling order and composition", () => {
     expect(result.isError).toBe(true);
     expect(result.content).toEqual([{ type: "text", text: "refused by the consumer" }]);
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(11);
+    expect(tools).toHaveLength(12);
     expect(schemasOf(tools).filter(([, s]) => "$schema" in s)).toEqual([]);
     await server.close();
   });

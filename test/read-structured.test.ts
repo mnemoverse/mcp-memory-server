@@ -85,6 +85,7 @@ describe("memory_read: tools/list carries the output schema", () => {
       "created_at",
       "domain",
       "memory_id",
+      "occurred_at",
       "superseded_by",
     ]);
     // Exactly the three fields core's MemoryItemSchema always sends; the

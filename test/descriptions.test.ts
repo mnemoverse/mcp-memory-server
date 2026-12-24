@@ -73,11 +73,11 @@ function paramDescription(toolName: string, param: string): string {
 // ---------------------------------------------------------------------------
 
 describe("the advertised descriptions carry this release's truth claims", () => {
-  it("memory_write names the gate for what it does — a near-identical write is refused, and the result says which", () => {
+  it("memory_write: only an exact copy is refused as a duplicate, and the result says so", () => {
     const d = description("memory_write");
-    expect(d).toContain("a novelty gate refuses a write the embedder cannot tell apart");
-    expect(d).toContain("whether the memory was stored or refused");
-    expect(d).not.toContain("importance gate");
+    expect(d).toContain("the result says whether the memory was stored");
+    expect(d).toContain("only when its exact text is already saved in the same domain");
+    expect(d).not.toMatch(/novelty|importance|gate|near-/);
   });
 
   it("memory_read.top_k warns it is NOT a hard cap — more possible, fewer possible", () => {

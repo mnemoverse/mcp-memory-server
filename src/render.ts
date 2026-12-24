@@ -6,7 +6,8 @@
  * carries its id and created_at date WHENEVER the server provides them
  * (memory_feedback is uncallable without ids — the tool description always
  * promised them, the old render never delivered any; a reader cannot reason
- * about recency it cannot see). Legacy response
+ * about recency it cannot see). An item with an event date (occurred_at) shows
+ * it next to the saved one, each under its own word. Legacy response
  * shapes without atom_id/created_at degrade gracefully: those parts of
  * the line are simply omitted.
  */
@@ -30,6 +31,9 @@ export type ReadItem = {
   concepts?: string[];
   domain?: string;
   created_at?: string;
+  /** When the remembered thing happened; core omits it when the write gave
+   *  none. The same on {@link RecentItem}. */
+  occurred_at?: string;
   provenance?: Provenance | null;
   /** Set by core on a replaced revision, which a read returns only with
    *  `include_history` (or while the account does not hide replaced ones). */
@@ -41,6 +45,7 @@ export type RecentItem = {
   content?: string;
   domain?: string;
   created_at?: string;
+  occurred_at?: string;
   concepts?: string[];
   provenance?: Provenance | null;
 };
@@ -262,6 +267,27 @@ export function formatDateTag(createdAt?: string): string {
   return ` · ${iso.slice(0, 10)} ${iso.slice(11, 16)}Z`;
 }
 
+/**
+ * The dates of one entry, without a separator in front.
+ *
+ * With an event date: `happened 2026-11-04 · saved 2026-12-24 21:04Z`, both
+ * labelled so that neither reads as the other. Without one, or with a value
+ * that is no instant, the bare saved date alone, as every entry printed before
+ * event dates were shown. An event date at midnight UTC prints as a date,
+ * because that is what core stores for one given without a time.
+ */
+function entryDates(item: { created_at?: string; occurred_at?: string }): string {
+  const tag = (value?: string): string => formatDateTag(value).replace(/^ · /, "");
+  const saved = tag(item?.created_at);
+  const at = parseAsUtc(item?.occurred_at);
+  if (at === null) return saved;
+  const happened = tag(item.occurred_at);
+  return (
+    `happened ${at % 86_400_000 === 0 ? happened.slice(0, 10) : happened}` +
+    (saved ? ` · saved ${saved}` : "")
+  );
+}
+
 /** The string concepts of an item: the ones an entry can show and the ones the
  *  structured item carries. A non-string value is no concept. */
 export function itemConcepts(concepts: unknown): string[] {
@@ -301,6 +327,7 @@ function conceptsTag(concepts: unknown): string {
 /**
  * One memory_read result line:
  * `N. content ("concept", "concept") @"domain" [by X] · 2026-08-01 21:04Z\n   id: <uuid>`
+ * (the dates of an item with an event date: {@link entryDates})
  *
  * The id sits on its own indented line: full-width (feedback needs the
  * EXACT id, truncation would break it) without crowding the content line a
@@ -331,9 +358,10 @@ function conceptsTag(concepts: unknown): string {
 export function formatReadItem(item: ReadItem, index: number): string {
   const content = item?.content ?? "(empty)";
   const concepts = conceptsTag(item?.concepts);
+  const dates = entryDates(item);
   const head = `${index + 1}. ${content}${concepts}${formatDomainTag(
     item?.domain,
-  )}${formatAuthorTag(item?.provenance)}${formatDateTag(item?.created_at)}`;
+  )}${formatAuthorTag(item?.provenance)}${dates ? ` · ${dates}` : ""}`;
   const replacedBy = replacedById(item);
   return (
     (item?.atom_id ? `${head}\n   id: ${item.atom_id}` : head) +
@@ -390,11 +418,13 @@ export function structuredItem(item: ReadItem): {
   content: string;
   domain: string;
   created_at?: string;
+  occurred_at?: string;
   author?: string;
   concepts?: string[];
 } {
   const author = authorName(item.provenance);
   const created = utcInstant(item.created_at);
+  const occurred = utcInstant(item.occurred_at);
   const concepts = itemConcepts(item.concepts);
   return {
     memory_id: item.atom_id as string,
@@ -410,19 +440,21 @@ export function structuredItem(item: ReadItem): {
     // re-emitted as the UTC instant the text renders, since a consumer
     // would otherwise read it as local time (src/time.ts, utcInstant).
     ...(created !== null ? { created_at: created } : {}),
+    ...(occurred !== null ? { occurred_at: occurred } : {}),
     ...(author ? { author } : {}),
   };
 }
 
 /**
  * One memory_list_recent line — a feed entry, not a search hit: no
- * relevance, date leads because the feed is ORDERED by it.
+ * relevance, date leads because the feed is ORDERED by it: by the event date
+ * first, when the entry has one.
  */
 export function formatRecentItem(item: RecentItem, index: number): string {
   const content = item?.content ?? "(empty)";
   const concepts = conceptsTag(item?.concepts);
-  const date = formatDateTag(item?.created_at).replace(/^ · /, "");
-  const head = `${index + 1}. ${date ? `[${date}] ` : ""}${content}${concepts}${formatDomainTag(
+  const dates = entryDates(item);
+  const head = `${index + 1}. ${dates ? `[${dates}] ` : ""}${content}${concepts}${formatDomainTag(
     item?.domain,
   )}${formatAuthorTag(item?.provenance)}`;
   return item?.atom_id ? `${head}\n   id: ${item.atom_id}` : head;

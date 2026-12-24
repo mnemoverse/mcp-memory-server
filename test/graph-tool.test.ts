@@ -8,7 +8,7 @@
  * test/tool-wiring.test.ts (a parameter reaching the wire): the input
  * bounds are refused before the request goes out, a happy path against
  * core's own documented example payload renders and structures correctly,
- * and `domain` reaches the request body unchanged. The eleven-tool roster
+ * and `domain` reaches the request body unchanged. The tool roster
  * itself is pinned in test/surface-decisions.test.ts, test/handlers.test.ts
  * and test/shared-entry.test.ts, not repeated here.
  */
