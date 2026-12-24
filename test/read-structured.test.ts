@@ -78,15 +78,19 @@ describe("memory_read: tools/list carries the output schema", () => {
 
     expect(schema.properties?.items?.type).toBe("array");
     const itemSchema = schema.properties?.items?.items;
+    // 0.23.0 adds `current` and `supersedes` (the chain, render.ts CHAINS);
+    // a MINOR may add output fields.
     expect(Object.keys(itemSchema?.properties ?? {}).sort()).toEqual([
       "author",
       "concepts",
       "content",
       "created_at",
+      "current",
       "domain",
       "memory_id",
       "occurred_at",
       "superseded_by",
+      "supersedes",
     ]);
     // Exactly the three fields core's MemoryItemSchema always sends; the
     // other two (created_at, author) are conditional on the wire.

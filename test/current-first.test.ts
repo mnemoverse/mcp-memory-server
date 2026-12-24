@@ -1,0 +1,528 @@
+/**
+ * 0.23.0: an entry marked as outdated prints the memory in force first, and a
+ * text stands once per answer (src/render.ts, CHAINS).
+ *
+ * What core sends, and what these pin against it:
+ *  - a read or feed item that a later write superseded carries
+ *    `superseded_by`, and one that superseded others carries `supersedes`;
+ *  - from a deployment that turns it on (core#1107), the superseded item also
+ *    carries `current`: `{id, content, domain, created_at, occurred_at?,
+ *    provenance?}` of the memory in force at the END of its chain. Without
+ *    the switch, from an older service, or when a filter leaves that memory
+ *    out, there is no `current`, and the entry prints as it did before, with
+ *    the new word.
+ *
+ * An id alone says that a newer memory exists and nothing about what it says
+ * (core#1105), so the text of the memory in force is printed first. A chain of
+ * N checkpoints read with history carries the same `current` on N-1 items, so
+ * the text is printed once and referred to after that.
+ */
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  chainView,
+  formatReadItem,
+  formatRecentItem,
+  formatRecentPage,
+  structuredChainItem,
+  type ReadItem,
+} from "../src/render.js";
+import { recentRequestBody } from "../src/requests.js";
+import { DOMAIN_ESCAPE_LEGEND } from "../src/names.js";
+import { MAX_RESULT_CHARS } from "../src/tools.js";
+import { startMemoryServer, type Harness } from "./harness.js";
+
+const READ = "POST /memory/read";
+const RECENT = "POST /memory/recent";
+const ROOMS = "GET /memory/rooms";
+
+/** A was superseded by B, B by C; C is in force. */
+const A = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+const B = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
+const C = "f47ac10b-58cc-4372-a567-0e02b2c3d479";
+
+const NEW_TEXT = "The nightly reindex begins at 04:15 UTC.";
+const OLD_TEXT = "The search reindex job starts at 23:40 UTC every night.";
+
+/** `current` as core#1107 sends it, with a principal that must never print. */
+const CURRENT = {
+  id: C,
+  content: NEW_TEXT,
+  domain: "ops",
+  created_at: "2026-06-18T04:15:00Z",
+  provenance: {
+    principal: "person@example.com",
+    agent_name: "claude-code",
+    client_env: "claude",
+    is_external: false,
+  },
+};
+
+const OUTDATED: ReadItem = {
+  atom_id: A,
+  content: OLD_TEXT,
+  domain: "ops",
+  concepts: ["reindex"],
+  created_at: "2026-02-11T09:00:00Z",
+  superseded_by: C,
+  current: CURRENT,
+};
+
+const IN_FORCE: ReadItem = {
+  atom_id: C,
+  content: NEW_TEXT,
+  domain: "ops",
+  concepts: ["reindex"],
+  created_at: "2026-06-18T04:15:00Z",
+  supersedes: [A],
+  provenance: CURRENT.provenance,
+};
+
+const count = (text: string, needle: string) => text.split(needle).length - 1;
+
+describe("an entry marked as outdated, on its own", () => {
+  it("prints the memory in force first, with its date and agent, then its own text under the mark", () => {
+    expect(formatReadItem(OUTDATED, 0)).toBe(
+      `1. Current version [by "claude-code"] · 2026-06-18 04:15Z: ${NEW_TEXT}\n` +
+        `   superseded by ${C}, the current version above; this entry is marked as outdated: ` +
+        `${OLD_TEXT} ("reindex") @"ops" · 2026-02-11 09:00Z\n` +
+        `   id: ${A}`,
+    );
+  });
+
+  it("never prints the human principal of the memory in force", () => {
+    const text = formatReadItem(OUTDATED, 0) + formatRecentItem(OUTDATED, 0);
+    expect(text).not.toContain("person@example.com");
+  });
+
+  it("prints no author tag when the memory in force has no agent name", () => {
+    const line = formatReadItem({ ...OUTDATED, current: { ...CURRENT, provenance: undefined } }, 0);
+    expect(line.split("\n")[0]).toBe(`1. Current version · 2026-06-18 04:15Z: ${NEW_TEXT}`);
+  });
+
+  it("labels the event date of the memory in force, as every entry's", () => {
+    const line = formatReadItem(
+      { ...OUTDATED, current: { ...CURRENT, occurred_at: "2026-06-17T00:00:00Z" } },
+      0,
+    );
+    expect(line.split("\n")[0]).toBe(
+      `1. Current version [by "claude-code"] · happened 2026-06-17 · saved 2026-06-18 04:15Z: ${NEW_TEXT}`,
+    );
+  });
+
+  it("names the domain of the memory in force only when it differs from the entry's", () => {
+    const same = formatReadItem(OUTDATED, 0).split("\n")[0];
+    expect(same).not.toContain("@");
+    const other = formatReadItem(
+      { ...OUTDATED, current: { ...CURRENT, domain: "ops:archive" } },
+      0,
+    ).split("\n")[0];
+    expect(other).toContain('Current version @"ops:archive" [by "claude-code"]');
+  });
+
+  it("after several corrections names both the next revision and the one in force", () => {
+    const line = formatReadItem({ ...OUTDATED, superseded_by: B }, 0);
+    expect(line).toContain(
+      `superseded by ${B}; the current version above is ${C}; this entry is marked as outdated: ${OLD_TEXT}`,
+    );
+  });
+
+  it("feed: the memory in force leads, and the entry's own dates open its text", () => {
+    expect(formatRecentItem(OUTDATED, 1)).toBe(
+      `2. Current version [by "claude-code"] · 2026-06-18 04:15Z: ${NEW_TEXT}\n` +
+        `   superseded by ${C}, the current version above; this entry is marked as outdated: ` +
+        `[2026-02-11 09:00Z] ${OLD_TEXT} ("reindex") @"ops"\n` +
+        `   id: ${A}`,
+    );
+  });
+});
+
+describe("without `current`: an older service, the switch off, or a filter that leaves it out", () => {
+  it("prints the entry as before, marked 'superseded by' under its id", () => {
+    const { current: _none, ...plain } = OUTDATED;
+    expect(formatReadItem(plain, 0)).toBe(
+      `1. ${OLD_TEXT} ("reindex") @"ops" · 2026-02-11 09:00Z\n` +
+        `   id: ${A}\n` +
+        `   superseded by ${C}: this entry is marked as outdated`,
+    );
+    expect(formatRecentItem(plain, 0)).toBe(
+      `1. [2026-02-11 09:00Z] ${OLD_TEXT} ("reindex") @"ops"\n` +
+        `   id: ${A}\n` +
+        `   superseded by ${C}: this entry is marked as outdated`,
+    );
+  });
+
+  it("an item with no chain at all prints exactly as in 0.22", () => {
+    const item = { atom_id: A, content: OLD_TEXT, domain: "ops", created_at: "2026-02-11T09:00:00Z" };
+    expect(formatReadItem(item, 0)).toBe(`1. ${OLD_TEXT} @"ops" · 2026-02-11 09:00Z\n   id: ${A}`);
+    expect(formatRecentItem(item, 0)).toBe(`1. [2026-02-11 09:00Z] ${OLD_TEXT} @"ops"\n   id: ${A}`);
+  });
+
+  it.each([
+    ["null", null],
+    ["an array", [CURRENT]],
+    ["a string", NEW_TEXT],
+    ["no id", { ...CURRENT, id: undefined }],
+    ["a numeric id", { ...CURRENT, id: 5 }],
+    ["an empty id", { ...CURRENT, id: "" }],
+    ["no text", { ...CURRENT, content: undefined }],
+    ["a numeric text", { ...CURRENT, content: 7 }],
+    ["the entry itself", { ...CURRENT, id: A }],
+  ])("a `current` that is not core's answer (%s) is not printed as the memory in force", (_label, current) => {
+    const { current: _none, ...plain } = OUTDATED;
+    const item = { ...OUTDATED, current } as unknown as ReadItem;
+    expect(formatReadItem(item, 0)).toBe(formatReadItem(plain, 0));
+    const data = structuredChainItem(item, 0, chainView([item]));
+    expect(data).not.toHaveProperty("current");
+    expect(data.superseded_by).toBe(C);
+  });
+
+  it("a `current` on an item without superseded_by is ignored: core sends it only next to the mark", () => {
+    const item = { ...OUTDATED, superseded_by: undefined };
+    const line = formatReadItem(item, 0);
+    expect(line).not.toContain("Current version");
+    expect(line).not.toContain("superseded by");
+    expect(structuredChainItem(item, 0, chainView([item]))).not.toHaveProperty("current");
+  });
+});
+
+describe("a text stands once per answer", () => {
+  const second: ReadItem = {
+    ...OUTDATED,
+    atom_id: B,
+    content: "The reindex job starts at 23:50 UTC.",
+    created_at: "2026-03-01T10:00:00Z",
+  };
+
+  it("two outdated entries with one memory in force: its text prints at the first, the second refers to it", () => {
+    const items = [OUTDATED, second];
+    const view = chainView(items);
+    const lines = items.map((it, i) => formatReadItem(it, i, view));
+    expect(count(lines.join("\n\n"), NEW_TEXT)).toBe(1);
+    expect(lines[1]).toBe(
+      `2. superseded by ${C}, the current version, whose text is shown at entry 1; ` +
+        `this entry is marked as outdated: The reindex job starts at 23:50 UTC. ("reindex") @"ops" · 2026-03-01 10:00Z\n` +
+        `   id: ${B}`,
+    );
+  });
+
+  it("the memory in force listed AFTER an outdated entry keeps its id and links, and refers to the text above", () => {
+    const items = [OUTDATED, IN_FORCE];
+    const view = chainView(items);
+    const lines = items.map((it, i) => formatReadItem(it, i, view));
+    expect(count(lines.join("\n\n"), NEW_TEXT)).toBe(1);
+    expect(lines[1]).toBe(
+      `2. (the current version; its text is shown at entry 1) ("reindex") @"ops" [by "claude-code"] · 2026-06-18 04:15Z\n` +
+        `   id: ${C}\n` +
+        `   supersedes ${A} (entry 1)`,
+    );
+    expect(lines[0]).toContain(`superseded by ${C}, the current version above;`);
+  });
+
+  it("the memory in force listed BEFORE: it prints its own text, and the outdated entry refers up to it", () => {
+    const items = [IN_FORCE, OUTDATED];
+    const view = chainView(items);
+    const lines = items.map((it, i) => formatReadItem(it, i, view));
+    expect(count(lines.join("\n\n"), NEW_TEXT)).toBe(1);
+    expect(lines[0]).toBe(
+      `1. ${NEW_TEXT} ("reindex") @"ops" [by "claude-code"] · 2026-06-18 04:15Z\n` +
+        `   id: ${C}\n` +
+        `   supersedes ${A} (entry 2)`,
+    );
+    expect(lines[1]).toContain(`2. superseded by ${C}, the current version, whose text is shown at entry 1;`);
+  });
+
+  it("every reference points UP, so a cap that cuts the end leaves none dangling", () => {
+    // Order as a read may rank them: outdated ones around the one in force.
+    const items: ReadItem[] = [second, OUTDATED, IN_FORCE];
+    const view = chainView(items);
+    const text = items.map((it, i) => formatReadItem(it, i, view)).join("\n\n");
+    for (const m of text.matchAll(/shown at entry (\d+)/g)) {
+      const at = Number(m[1]);
+      const where = text.indexOf(m[0]);
+      expect(text.indexOf(`${at}. `)).toBeLessThan(where);
+    }
+    expect(count(text, NEW_TEXT)).toBe(1);
+  });
+});
+
+describe("a long chain does not multiply the text (feed and read)", () => {
+  /** X0 → X1 → … → X29, X29 in force; each text is 200 characters. */
+  const N = 30;
+  const id = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
+  const text = (i: number) => `checkpoint ${i}: ${"state ".repeat(32)}`.slice(0, 200);
+  const head = N - 1;
+  const rev = (i: number): ReadItem => ({
+    atom_id: id(i),
+    content: text(i),
+    domain: "xroom:room_01ABC",
+    concepts: ["checkpoint"],
+    created_at: new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString(),
+    ...(i > 0 ? { supersedes: [id(i - 1)] } : {}),
+    ...(i < head
+      ? {
+          superseded_by: id(i + 1),
+          current: { id: id(head), content: text(head), domain: "xroom:room_01ABC", created_at: new Date(Date.UTC(2026, 11, 1, 0, head)).toISOString() },
+        }
+      : {}),
+  });
+  const chain = Array.from({ length: N }, (_, i) => rev(i));
+
+  it("newest first: every text once, and each outdated entry refers to entry 1", () => {
+    const page = formatRecentPage([...chain].reverse(), null);
+    for (let i = 0; i < N; i++) expect(count(page, text(i)), `text ${i}`).toBe(1);
+    expect(count(page, "whose text is shown at entry 1")).toBe(N - 1);
+    // Bounded by the distinct texts, not by N copies of the one in force.
+    expect(page.length).toBeLessThan(N * (200 + 400));
+  });
+
+  it("in a read's order, the one in force near the end: its text prints once, at the first entry that leads to it", () => {
+    const order = [5, 2, head, 9, 0, 17, 1, 28, 3];
+    const items = order.map(rev);
+    const view = chainView(items);
+    const page = items.map((it, i) => formatReadItem(it, i, view)).join("\n\n");
+    expect(count(page, text(head))).toBe(1);
+    expect(page.split("\n\n")[0].startsWith("1. Current version")).toBe(true);
+    expect(page).toContain("3. (the current version; its text is shown at entry 1)");
+    for (const i of order.filter((x) => x !== head)) expect(count(page, text(i))).toBe(1);
+  });
+});
+
+let mcp: Harness;
+
+beforeAll(async () => {
+  mcp = await startMemoryServer();
+});
+afterAll(async () => {
+  await mcp.close();
+});
+beforeEach(() => {
+  mcp.reset().on(ROOMS, []);
+});
+
+describe("memory_read: the answer as a model gets it", () => {
+  it("prints the memory in force first and once, and structures the chain", async () => {
+    const second = { ...OUTDATED, atom_id: B, content: "The reindex job starts at 23:50 UTC." };
+    mcp.on(READ, { items: [OUTDATED, second, IN_FORCE], search_time_ms: 3 });
+    const r = await mcp.call("memory_read", { query: "reindex", include_history: true });
+    expect(r.isError).toBeFalsy();
+    expect(r.text.startsWith(`1. Current version [by "claude-code"] · 2026-06-18 04:15Z: ${NEW_TEXT}`)).toBe(true);
+    expect(count(r.text, NEW_TEXT)).toBe(1);
+    expect(r.text).not.toContain("person@example.com");
+
+    const data = r.structuredContent as { items: Array<Record<string, unknown>> };
+    expect(data.items[0]).toEqual({
+      superseded_by: C,
+      current: {
+        memory_id: C,
+        content: NEW_TEXT,
+        domain: "ops",
+        created_at: "2026-06-18T04:15:00Z",
+        author: "claude-code",
+      },
+      memory_id: A,
+      content: OLD_TEXT,
+      domain: "ops",
+      concepts: ["reindex"],
+      created_at: "2026-02-11T09:00:00Z",
+    });
+    // The memory in force is read before the outdated text in the serialised
+    // object, as on the page.
+    expect(Object.keys(data.items[0]).slice(0, 3)).toEqual(["superseded_by", "current", "memory_id"]);
+    // Its text once in `current`: the second outdated item refers to it.
+    expect(data.items[1].current).toEqual({
+      memory_id: C,
+      domain: "ops",
+      created_at: "2026-06-18T04:15:00Z",
+      author: "claude-code",
+    });
+    // The memory in force as an item of its own carries its text (required).
+    expect(data.items[2]).toMatchObject({ memory_id: C, content: NEW_TEXT, supersedes: [A] });
+    expect(data.items[2]).not.toHaveProperty("superseded_by");
+    expect(JSON.stringify(data)).not.toContain("person@example.com");
+  });
+
+  it("an escaped name of the memory in force brings the legend, once, at the end", async () => {
+    mcp.on(READ, {
+      items: [{ ...OUTDATED, current: { ...CURRENT, domain: "ops\u00a0archive" } }],
+      search_time_ms: 3,
+    });
+    const text = await mcp.callText("memory_read", { query: "reindex" });
+    expect(text).toContain('@"ops\\u00a0archive"');
+    expect(count(text, DOMAIN_ESCAPE_LEGEND)).toBe(1);
+    expect(text.endsWith(DOMAIN_ESCAPE_LEGEND)).toBe(true);
+  });
+
+  it("a response from a service without `current` reads as before, with the new mark", async () => {
+    const { current: _none, ...plain } = OUTDATED;
+    mcp.on(READ, { items: [plain], search_time_ms: 3 });
+    const r = await mcp.call("memory_read", { query: "reindex" });
+    expect(r.text).toContain(`id: ${A}\n   superseded by ${C}: this entry is marked as outdated`);
+    expect(r.text).not.toContain("Current version");
+    expect((r.structuredContent as { items: object[] }).items[0]).toEqual({
+      memory_id: A,
+      content: OLD_TEXT,
+      domain: "ops",
+      concepts: ["reindex"],
+      created_at: "2026-02-11T09:00:00Z",
+      superseded_by: C,
+    });
+  });
+});
+
+describe("memory_list_recent: include_history and the chain", () => {
+  const recentBodies = () =>
+    mcp.calls.filter((c) => c.key === RECENT).map((c) => c.body as Record<string, unknown>);
+
+  it("advertises include_history as an optional boolean, in the words of the decision", async () => {
+    const { tools } = await mcp.client.listTools();
+    const tool = tools.find((t) => t.name === "memory_list_recent")!;
+    const prop = (tool.inputSchema.properties as Record<string, any>).include_history;
+    expect(prop.type).toBe("boolean");
+    expect(tool.inputSchema.required ?? []).not.toContain("include_history");
+    expect(prop.description).toContain('marked "superseded by <id>"');
+    expect(prop.description).toContain("stays readable");
+    expect(prop.description).not.toMatch(/\breplaced\b/i);
+  });
+
+  it("sends include_history exactly when passed, true or false, and not otherwise", async () => {
+    const cases: Array<[Record<string, unknown>, boolean | undefined]> = [
+      [{ include_history: true }, true],
+      [{ include_history: false }, false],
+      [{}, undefined],
+    ];
+    for (const [args, expected] of cases) {
+      mcp.reset().on(ROOMS, []).on(RECENT, { items: [IN_FORCE], next_cursor: null });
+      await mcp.callText("memory_list_recent", args);
+      const body = mcp.requestTo(RECENT).body as Record<string, unknown>;
+      if (expected === undefined) expect(body).not.toHaveProperty("include_history");
+      else expect(body.include_history).toBe(expected);
+    }
+    expect(recentRequestBody({})).not.toHaveProperty("include_history");
+    expect(recentRequestBody({ include_history: true }).include_history).toBe(true);
+  });
+
+  it("carries include_history on every sub-request of a page", async () => {
+    let n = 0;
+    mcp.on(RECENT, () => {
+      n += 1;
+      return {
+        items: Array.from({ length: 10 }, (_, i) => ({
+          atom_id: `a${n}-${i}`,
+          content: "short",
+          domain: "general",
+        })),
+        next_cursor: n < 2 ? `c${n}` : null,
+      };
+    });
+    await mcp.callText("memory_list_recent", { include_history: true });
+    const bodies = recentBodies();
+    expect(bodies.length).toBe(2);
+    for (const body of bodies) expect(body.include_history).toBe(true);
+  });
+
+  it("prints 'superseded by' and 'supersedes', the memory in force first, and structures the chain", async () => {
+    mcp.on(RECENT, { items: [IN_FORCE, OUTDATED], next_cursor: null });
+    const r = await mcp.call("memory_list_recent", { domain: "ops", include_history: true });
+    expect(r.isError).toBeFalsy();
+    expect(r.text).toContain(`id: ${C}\n   supersedes ${A} (entry 2)`);
+    expect(r.text).toContain(
+      `2. superseded by ${C}, the current version, whose text is shown at entry 1; this entry is marked as outdated: [2026-02-11 09:00Z] ${OLD_TEXT}`,
+    );
+    expect(count(r.text, NEW_TEXT)).toBe(1);
+    const data = r.structuredContent as { items: Array<Record<string, unknown>> };
+    expect(data.items[0]).toMatchObject({ memory_id: C, supersedes: [A] });
+    // The text is carried by the item that is that memory, so not again here.
+    expect(data.items[1]).toMatchObject({
+      memory_id: A,
+      superseded_by: C,
+      current: { memory_id: C, domain: "ops", author: "claude-code" },
+    });
+    expect(data.items[1].current).not.toHaveProperty("content");
+  });
+
+  it("an outdated entry without `current` is marked, and its data carries superseded_by", async () => {
+    const { current: _none, ...plain } = OUTDATED;
+    mcp.on(RECENT, { items: [plain], next_cursor: null });
+    const r = await mcp.call("memory_list_recent", { domain: "ops" });
+    expect(r.text).toContain(`id: ${A}\n   superseded by ${C}: this entry is marked as outdated`);
+    expect((r.structuredContent as { items: Array<Record<string, unknown>> }).items[0].superseded_by).toBe(C);
+  });
+
+  it("the text of the memory in force counts toward the page budget", async () => {
+    // Batch 1 fits; batch 2 brings a memory in force of 39,500 characters,
+    // which the page budget (40,000, less the early-stop reserve) cannot hold
+    // next to batch 1, so the page ends after batch 1 with batch 1's cursor.
+    // Without its memory in force, batch 2's one entry would have fitted.
+    let n = 0;
+    mcp.on(RECENT, () => {
+      n += 1;
+      if (n === 1) {
+        return {
+          items: Array.from({ length: 10 }, (_, i) => ({
+            atom_id: `b1-${i}`,
+            content: "short",
+            domain: "ops",
+          })),
+          next_cursor: "c1",
+        };
+      }
+      return {
+        items: [
+          {
+            ...OUTDATED,
+            current: { ...CURRENT, content: "z".repeat(39_500) },
+          },
+        ],
+        next_cursor: null,
+      };
+    });
+    const r = await mcp.call("memory_list_recent", { domain: "ops", include_history: true });
+    expect(r.text).toContain("More older entries exist — pass cursor: c1");
+    expect(r.text).not.toContain("zzzz");
+    expect((r.structuredContent as { items: object[] }).items).toHaveLength(10);
+  });
+});
+
+describe("rooms_not_searched names up to fifteen rooms", () => {
+  const rooms = (n: number, name: (i: number) => string = (i) => `room ${i}`) =>
+    Array.from({ length: n }, (_, i) => ({
+      room_id: `room_01ROOM${String(i).padStart(2, "0")}`,
+      name: name(i),
+      address: `xroom:room_01ROOM${String(i).padStart(2, "0")}`,
+      role: "member",
+      scope: "read_write",
+      archived: false,
+    }));
+
+  it("an unscoped hit names all twelve rooms of an account that has twelve", async () => {
+    mcp.reset().on(ROOMS, rooms(12)).on(READ, { items: [IN_FORCE], search_time_ms: 3 });
+    const text = await mcp.callText("memory_read", { query: "reindex" });
+    expect(text).toContain("12 rooms went unsearched");
+    for (let i = 0; i < 12; i++) {
+      expect(text).toContain(`domain="xroom:room_01ROOM${String(i).padStart(2, "0")}"`);
+    }
+    expect(text).not.toContain("more (memory_list_rooms)");
+  });
+
+  it("a capped page still fits the cap with fifteen long room names named, and the note survives whole", async () => {
+    const items = Array.from({ length: 30 }, (_, i) => ({
+      atom_id: `atom_${i}`,
+      content: "x".repeat(4000),
+      domain: "general",
+    }));
+    // Names at the longest literal the note prints (256 characters, quotes
+    // and the six-character escape of U+00A0 included), so the legend rides
+    // along too.
+    const long = (i: number) => `${String(i).padStart(2, "0")}\u00a0${"n".repeat(246)}`;
+    mcp.reset().on(ROOMS, rooms(20, long)).on(READ, { items, search_time_ms: 3 });
+    const text = await mcp.callText("memory_read", { query: "everything" });
+    expect(text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    expect(text).toContain("20 rooms went unsearched");
+    expect(text).toContain('domain="xroom:room_01ROOM14"');
+    expect(text).not.toContain('domain="xroom:room_01ROOM15"');
+    expect(text).toContain("…and 5 more (memory_list_rooms)");
+    expect(text).toContain("Re-run with domain set to one of these to read it.");
+    expect(count(text, DOMAIN_ESCAPE_LEGEND)).toBe(1);
+  });
+});

@@ -24,6 +24,23 @@ export type Provenance = {
   is_external?: boolean | null;
 };
 
+/**
+ * The memory in force at the end of a superseded entry's chain, as core sends
+ * it next to `superseded_by` on a read or feed item (CurrentRevisionSchema):
+ * only from a deployment that turns it on, and left out when nothing is in
+ * force, when the request's own domain, author or time filter leaves that
+ * memory out, or when the lookup did not finish in time. Every field is
+ * checked before use ({@link usableCurrent}); an older service never sends it.
+ */
+export type CurrentRevision = {
+  id?: string;
+  content?: string;
+  domain?: string;
+  created_at?: string;
+  occurred_at?: string;
+  provenance?: Provenance | null;
+};
+
 export type ReadItem = {
   atom_id?: string;
   content?: string;
@@ -35,9 +52,14 @@ export type ReadItem = {
    *  none. The same on {@link RecentItem}. */
   occurred_at?: string;
   provenance?: Provenance | null;
-  /** Set by core on a replaced revision, which a read returns only with
-   *  `include_history` (or while the account does not hide replaced ones). */
+  /** Set by core on a superseded revision, which a read returns only with
+   *  `include_history` (or while the account does not hide superseded ones).
+   *  The chain fields are the same on {@link RecentItem}. */
   superseded_by?: string | null;
+  /** The ids this item superseded; core omits it when there are none. */
+  supersedes?: unknown;
+  /** The memory in force, next to `superseded_by` ({@link CurrentRevision}). */
+  current?: CurrentRevision | null;
 };
 
 export type RecentItem = {
@@ -48,6 +70,9 @@ export type RecentItem = {
   occurred_at?: string;
   concepts?: string[];
   provenance?: Provenance | null;
+  superseded_by?: string | null;
+  supersedes?: unknown;
+  current?: CurrentRevision | null;
 };
 
 /**
@@ -327,7 +352,11 @@ function conceptsTag(concepts: unknown): string {
 /**
  * One memory_read result line:
  * `N. content ("concept", "concept") @"domain" [by X] · 2026-08-01 21:04Z\n   id: <uuid>`
- * (the dates of an item with an event date: {@link entryDates})
+ * (the dates of an item with an event date: {@link entryDates}; an item marked
+ * as outdated, and one that superseded others: see CHAINS below)
+ *
+ * `view` is the answer's {@link chainView}, so that a text stands once per
+ * answer; without one the item is rendered as if it were the whole answer.
  *
  * The id sits on its own indented line: full-width (feedback needs the
  * EXACT id, truncation would break it) without crowding the content line a
@@ -355,39 +384,313 @@ function conceptsTag(concepts: unknown): string {
  * scores are useless. `relevance` stays on the type because the server sends
  * it; we simply do not put it in front of a reader yet.
  */
-export function formatReadItem(item: ReadItem, index: number): string {
-  const content = item?.content ?? "(empty)";
-  const concepts = conceptsTag(item?.concepts);
+export function formatReadItem(item: ReadItem, index: number, view?: ChainView): string {
+  const v = view ?? chainView([item]);
+  const k = view ? index : 0;
   const dates = entryDates(item);
-  const head = `${index + 1}. ${content}${concepts}${formatDomainTag(
+  const own = `${ownText(item, v, k)}${conceptsTag(item?.concepts)}${formatDomainTag(
     item?.domain,
   )}${formatAuthorTag(item?.provenance)}${dates ? ` · ${dates}` : ""}`;
-  const replacedBy = replacedById(item);
-  return (
-    (item?.atom_id ? `${head}\n   id: ${item.atom_id}` : head) +
-    (replacedBy === undefined ? "" : `\n   replaced by ${replacedBy}`)
-  );
+  return chainedEntry(`${index + 1}. `, own, item, v, k);
 }
 
-/** The id of the memory that replaced this one, or undefined. An opaque
+/* ========================================================================= *
+ * CHAINS: an entry marked as outdated, and the memory in force
+ *
+ * A write with `supersedes` marks the memories it names as outdated. Nothing is
+ * deleted: the outdated entry keeps its text and still comes back, with
+ * `superseded_by`, and from a service that sends it, with `current`, the
+ * memory in force at the end of its chain (core#1107).
+ *
+ * An id alone tells a reader that a newer memory exists and nothing about what
+ * it says, and a reader whose answer did not include that memory takes the old
+ * text as current (core#1105). So an outdated entry that carries `current`
+ * prints it FIRST, with its dates and its author, and then its own text under
+ * the mark.
+ *
+ * Once per answer: a chain of ten checkpoints read with `include_history`
+ * brings the same `current` on nine items, and a page holding nine copies of
+ * one long text is the opposite of current state. Each memory's text is
+ * printed at its first appearance in the answer, whether as an entry of its own
+ * or as the `current` of an outdated one; every later appearance names the
+ * entry where the text stands. References therefore always point UP, so a cap
+ * that cuts the end of a page never leaves one dangling.
+ *
+ * Without `current` (an older service, the deployment's switch off, a filter
+ * that leaves the memory in force out) the entry prints as it always did,
+ * marked `superseded by <id>` under its id.
+ * ========================================================================= */
+
+/** Longest id printed back from the service; ids are opaque strings here
+ *  (OD-7), so there is no format to check, only inline safety. */
+export const MAX_ID_CHARS = 200;
+
+/** A list of ids from the service, each normalised like `reason`
+ *  (structuredText), so one value serves the text and the structure. What is
+ *  not a usable id is left out. */
+export function cleanIds(ids: unknown): string[] {
+  return Array.isArray(ids)
+    ? ids.flatMap((id) => structuredText(id, MAX_ID_CHARS) ?? [])
+    : [];
+}
+
+/** The id of the memory that superseded this one, or undefined. An opaque
  *  string (OD-7), normalised like `reason` (structuredText) so one value serves
  *  the text and the structure; a non-string or empty value is no id. */
-function replacedById(item: ReadItem): string | undefined {
-  return structuredText(item?.superseded_by, 200);
+function supersededById(item: ReadItem | RecentItem): string | undefined {
+  return structuredText(item?.superseded_by, MAX_ID_CHARS);
+}
+
+/** A `current` this client can print: checked field by field, since the wire
+ *  types are aspirational. */
+interface Current {
+  id: string;
+  content: string;
+  domain?: string;
+  created_at?: string;
+  occurred_at?: string;
+  provenance?: Provenance | null;
 }
 
 /**
- * {@link structuredItem} for memory_read, plus `superseded_by` on a replaced
- * revision. Separate from structuredItem on purpose: memory_list_recent shares
- * that function and its outputSchema does not declare the field.
+ * The memory in force for an outdated item, or undefined when there is none
+ * to show. Core sends `current` only next to `superseded_by`; one without it,
+ * one without a usable id or a string text, and one that names the item
+ * itself are not core's answer, so they are not printed as the memory in
+ * force (the item then prints as it would without the field).
+ */
+function usableCurrent(item: ReadItem | RecentItem): Current | undefined {
+  if (supersededById(item) === undefined) return undefined;
+  const c: unknown = item?.current;
+  if (typeof c !== "object" || c === null || Array.isArray(c)) return undefined;
+  const rev = c as CurrentRevision;
+  const id = structuredText(rev.id, MAX_ID_CHARS);
+  if (id === undefined || typeof rev.content !== "string") return undefined;
+  if (id === structuredText(item?.atom_id, MAX_ID_CHARS)) return undefined;
+  return {
+    id,
+    content: rev.content,
+    ...(typeof rev.domain === "string" ? { domain: rev.domain } : {}),
+    created_at: rev.created_at,
+    occurred_at: rev.occurred_at,
+    provenance: rev.provenance,
+  };
+}
+
+/** How one outdated entry shows its memory in force: `at` is the entry where
+ *  that text already stands, absent when this entry prints it. */
+interface CurrentShown {
+  rev: Current;
+  at?: number;
+}
+
+/**
+ * What one answer knows about the links between its entries: which entry
+ * prints each text, so that no text is printed twice. Computed once per answer
+ * over its items in order, and passed to each entry's renderer.
+ */
+export interface ChainView {
+  /** The 1-based entry number of each id in the answer. */
+  readonly entryOf: ReadonlyMap<string, number>;
+  /** Per entry: its memory in force, when it is outdated and core sent one. */
+  readonly current: readonly (CurrentShown | undefined)[];
+  /** Per entry: where its own text already stands, as an earlier entry's
+   *  memory in force; absent when the entry prints its own text. */
+  readonly textAt: readonly (number | undefined)[];
+}
+
+export function chainView(items: readonly (ReadItem | RecentItem)[]): ChainView {
+  const entryOf = new Map<string, number>();
+  items.forEach((it, i) => {
+    const id = structuredText(it?.atom_id, MAX_ID_CHARS);
+    if (id !== undefined && !entryOf.has(id)) entryOf.set(id, i + 1);
+  });
+  // Where each memory's text stands so far: the entry that printed it as a
+  // memory in force, and the entry that printed it as its own text.
+  const asCurrentAt = new Map<string, number>();
+  const asOwnAt = new Map<string, number>();
+  const current: (CurrentShown | undefined)[] = [];
+  const textAt: (number | undefined)[] = [];
+  items.forEach((it, i) => {
+    const own = structuredText(it?.atom_id, MAX_ID_CHARS);
+    // Only a memory in force printed above stands in for an entry's own text:
+    // that entry IS the current version, and the reference says so.
+    textAt.push(own === undefined ? undefined : asCurrentAt.get(own));
+    // The memory in force comes first in the entry, so it is placed first.
+    const rev = usableCurrent(it);
+    if (rev === undefined) {
+      current.push(undefined);
+    } else {
+      const at = asCurrentAt.get(rev.id) ?? asOwnAt.get(rev.id);
+      current.push(at === undefined ? { rev } : { rev, at });
+      if (at === undefined) asCurrentAt.set(rev.id, i + 1);
+    }
+    if (own !== undefined && textAt[i] === undefined && !asOwnAt.has(own)) {
+      asOwnAt.set(own, i + 1);
+    }
+  });
+  return { entryOf, current, textAt };
+}
+
+/** An id, with the entry that holds that memory when it is in this answer. */
+function idRef(id: string, view: ChainView): string {
+  const n = view.entryOf.get(id);
+  return n === undefined ? id : `${id} (entry ${n})`;
+}
+
+/** An entry's own text, or where it already stands. */
+function ownText(item: ReadItem | RecentItem, view: ChainView, k: number): string {
+  const at = view.textAt[k];
+  return at === undefined
+    ? (item?.content ?? "(empty)")
+    : `(the current version; its text is shown at entry ${at})`;
+}
+
+const OUTDATED = "this entry is marked as outdated";
+
+/**
+ * One entry of a read or a feed, around the line `own` its surface built:
+ * the memory in force first when the entry is outdated and core sent it, then
+ * the entry, its id, and the ids it superseded.
+ */
+function chainedEntry(
+  prefix: string,
+  own: string,
+  item: ReadItem | RecentItem,
+  view: ChainView,
+  k: number,
+): string {
+  const idLine = item?.atom_id ? `\n   id: ${item.atom_id}` : "";
+  const supersedes = cleanIds(item?.supersedes);
+  const supersedesLine =
+    supersedes.length > 0
+      ? `\n   supersedes ${supersedes.map((id) => idRef(id, view)).join(", ")}`
+      : "";
+  const by = supersededById(item);
+  const shown = view.current[k];
+  if (by === undefined || shown === undefined) {
+    return (
+      prefix +
+      own +
+      idLine +
+      (by === undefined ? "" : `\n   superseded by ${idRef(by, view)}: ${OUTDATED}`) +
+      supersedesLine
+    );
+  }
+  const { rev, at } = shown;
+  // After one correction the entry that superseded this one IS the memory in
+  // force; after several, `superseded_by` names the next one and `current` the
+  // last, and both are said.
+  const link =
+    at === undefined
+      ? rev.id === by
+        ? `superseded by ${by}, the current version above`
+        : `superseded by ${idRef(by, view)}; the current version above is ${rev.id}`
+      : rev.id === by
+        ? `superseded by ${by}, the current version, whose text is shown at entry ${at}`
+        : `superseded by ${idRef(by, view)}; the current version is ${rev.id}, whose text is shown at entry ${at}`;
+  const mark = `${link}; ${OUTDATED}: ${own}`;
+  if (at !== undefined) return prefix + mark + idLine + supersedesLine;
+  const dates = entryDates(rev);
+  const tags =
+    (rev.domain !== undefined && rev.domain !== item?.domain ? formatDomainTag(rev.domain) : "") +
+    formatAuthorTag(rev.provenance) +
+    (dates ? ` · ${dates}` : "");
+  return `${prefix}Current version${tags}: ${rev.content}\n   ${mark}${idLine}${supersedesLine}`;
+}
+
+/**
+ * The names the memories in force can print, as escape-legend candidates: a
+ * domain tag and an author tag each go through `exactLiteral`, like the
+ * entry's own. A candidate that is not on the page adds no legend
+ * (withEscapeLegendAt checks the text), so every one can be passed.
+ */
+export function chainLegendNames(items: readonly (ReadItem | RecentItem)[]): string[] {
+  return items.flatMap((it) => {
+    const c: unknown = it?.current;
+    if (typeof c !== "object" || c === null || Array.isArray(c)) return [];
+    const rev = c as CurrentRevision;
+    return [
+      ...(typeof rev.domain === "string" ? [rev.domain] : []),
+      rawAuthorName(rev.provenance),
+    ];
+  });
+}
+
+/** `current` in `structuredContent`: the item shape's names, and its text only
+ *  where the answer does not already carry it (`at`). */
+function structuredCurrent({ rev, at }: CurrentShown): StructuredCurrent {
+  const created = utcInstant(rev.created_at);
+  const occurred = utcInstant(rev.occurred_at);
+  const author = authorName(rev.provenance);
+  return {
+    memory_id: rev.id,
+    ...(at === undefined ? { content: rev.content } : {}),
+    ...(rev.domain === undefined ? {} : { domain: rev.domain }),
+    ...(created !== null ? { created_at: created } : {}),
+    ...(occurred !== null ? { occurred_at: occurred } : {}),
+    ...(author ? { author } : {}),
+  };
+}
+
+export interface StructuredCurrent {
+  memory_id: string;
+  content?: string;
+  domain?: string;
+  created_at?: string;
+  occurred_at?: string;
+  author?: string;
+}
+
+/**
+ * {@link structuredItem} for memory_read and memory_list_recent, plus the
+ * chain: `superseded_by` on an outdated item, `current` next to it when core
+ * sent a usable one, and `supersedes` on an item that superseded others.
+ *
+ * On an outdated item with `current`, the two chain fields come FIRST in the
+ * object. Key order means nothing to a parser, but a client that hands the
+ * model `structuredContent` instead of the text (Claude Code does, see
+ * `rooms_not_searched` in src/tools.ts) shows it the serialised object, and
+ * there the memory in force should be read before the outdated text, as on
+ * the page.
+ *
+ * `current.content` follows the page's once-per-answer rule, with one
+ * difference: an item's own `content` is required, so a memory in force that
+ * an earlier item's `current` already carries still carries its own text as
+ * an item. Its text is then in the answer twice at most, never once per
+ * outdated item.
+ */
+export function structuredChainItem(
+  item: ReadItem | RecentItem,
+  index: number,
+  view: ChainView,
+): ReturnType<typeof structuredItem> & {
+  superseded_by?: string;
+  current?: StructuredCurrent;
+  supersedes?: string[];
+} {
+  const base = structuredItem(item);
+  const supersedes = cleanIds(item?.supersedes);
+  const tail = supersedes.length > 0 ? { supersedes } : {};
+  const by = supersededById(item);
+  if (by === undefined) return { ...base, ...tail };
+  const shown = view.current[index];
+  if (shown === undefined) return { ...base, superseded_by: by, ...tail };
+  return { superseded_by: by, current: structuredCurrent(shown), ...base, ...tail };
+}
+
+/**
+ * {@link structuredItem} plus `superseded_by` on a superseded revision, for
+ * memory_history, whose revisions carry no `current` and whose `supersedes`
+ * the history builds itself.
  */
 export function structuredReadItem(item: ReadItem): ReturnType<typeof structuredItem> & {
   superseded_by?: string;
 } {
-  const replacedBy = replacedById(item);
+  const by = supersededById(item);
   return {
     ...structuredItem(item),
-    ...(replacedBy === undefined ? {} : { superseded_by: replacedBy }),
+    ...(by === undefined ? {} : { superseded_by: by }),
   };
 }
 
@@ -448,16 +751,18 @@ export function structuredItem(item: ReadItem): {
 /**
  * One memory_list_recent line — a feed entry, not a search hit: no
  * relevance, date leads because the feed is ORDERED by it: by the event date
- * first, when the entry has one.
+ * first, when the entry has one. An entry marked as outdated, and one that
+ * superseded others, carry the same links as on memory_read (CHAINS above);
+ * `view` as there.
  */
-export function formatRecentItem(item: RecentItem, index: number): string {
-  const content = item?.content ?? "(empty)";
-  const concepts = conceptsTag(item?.concepts);
+export function formatRecentItem(item: RecentItem, index: number, view?: ChainView): string {
+  const v = view ?? chainView([item]);
+  const k = view ? index : 0;
   const dates = entryDates(item);
-  const head = `${index + 1}. ${dates ? `[${dates}] ` : ""}${content}${concepts}${formatDomainTag(
-    item?.domain,
-  )}${formatAuthorTag(item?.provenance)}`;
-  return item?.atom_id ? `${head}\n   id: ${item.atom_id}` : head;
+  const own = `${dates ? `[${dates}] ` : ""}${ownText(item, v, k)}${conceptsTag(
+    item?.concepts,
+  )}${formatDomainTag(item?.domain)}${formatAuthorTag(item?.provenance)}`;
+  return chainedEntry(`${index + 1}. `, own, item, v, k);
 }
 
 /**
@@ -504,7 +809,9 @@ export function formatRecentPage(
   timeBasis?: "event" | "added",
   concept?: string,
 ): string {
-  const lines = items.map((it, i) => formatRecentItem(it, i));
+  // One view over the whole page, so a text stands once on it (see CHAINS).
+  const view = chainView(items);
+  const lines = items.map((it, i) => formatRecentItem(it, i, view));
   // Defense-in-depth (CN-032 posture): the cursor is server-supplied and
   // interpolated into instructional text — only echo it when it matches the
   // opaque urlsafe-base64 shape ours always has. Core mirrors the same regex on

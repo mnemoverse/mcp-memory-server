@@ -223,8 +223,16 @@ export interface RoomSummary {
   archived?: boolean;
 }
 
-/** How many rooms to name before collapsing into a count. */
-const MAX_LISTED = 5;
+/**
+ * How many rooms to name before collapsing into a count. Five until 0.23, but
+ * an account that keeps one room per application can have a dozen, and the
+ * note named five and counted the rest, so the room the answer was in could
+ * be one it left unnamed. Fifteen covers that and keeps the note a few
+ * thousand characters at most (the page reserves it, see
+ * LIST_PAGE_CHAR_BUDGET in src/tools.ts). `structuredContent` lists every live
+ * room either way.
+ */
+export const MAX_LISTED = 15;
 
 /* ========================================================================= *
  * KNOWLEDGE, AS A VALUE

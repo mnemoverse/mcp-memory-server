@@ -56,6 +56,91 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+## [0.23.0] — 2026-12-24
+
+Minor: `memory_list_recent` gains one optional parameter (`include_history`).
+The structured item of `memory_read` and `memory_list_recent` gains two
+optional fields (`current` and `supersedes`), and the feed's item gains
+`superseded_by`, which the read's item already had: the two items are one
+shape again. No tool, no existing parameter and no annotation is removed,
+renamed or retyped; a call that does not pass `include_history` sends the same
+request as before. The text changes for a memory that a later write
+superseded, for one that superseded others, and for an unscoped answer of an
+account with more than five shared rooms.
+
+A client that keeps the output schemas it read from 0.22 must list the tools
+again: they allow no unknown fields, so it rejects an item that carries one of
+the new fields.
+
+### Added
+
+- **The current version first.** A write with `supersedes` marks the memories
+  it names as outdated; nothing is deleted, and an outdated memory still comes
+  back with its own text. When the memory service sends `current` next to
+  `superseded_by` (the memory in force at the end of that memory's chain: its
+  id, text, domain, dates and author), `memory_read` and `memory_list_recent`
+  now print it BEFORE the outdated entry's own text:
+
+  ```
+  1. Current version [by "claude-code"] · 2026-06-18 04:15Z: The nightly reindex begins at 04:15 UTC.
+     superseded by <id>, the current version above; this entry is marked as outdated: The search reindex job starts at 23:40 UTC every night. · 2026-02-11 09:00Z
+     id: <id of the outdated memory>
+  ```
+
+  An id alone says that a newer memory exists and nothing about what it says,
+  and a reader whose answer did not include the newer memory takes the old
+  text as current. The agent name of the memory in force is printed when it
+  has one; its human principal never is. Its domain is printed when it differs
+  from the outdated memory's. After several corrections the line names both
+  the next revision (`superseded_by`) and the one in force.
+- **Each text once per answer.** A chain of thirty checkpoints read with
+  history brings the same `current` on twenty-nine entries. Its text is now
+  printed at its first appearance in the answer and named after that (`the
+  current version, whose text is shown at entry 1`), and when the memory in
+  force is also an entry of the answer, listed after an outdated one, that
+  entry keeps its id, dates and links and refers to the text above. Every
+  reference points to an earlier entry, so a cap that cuts the end of a page
+  leaves none dangling. In `structuredContent`, `current.content` is likewise
+  carried once; an item's own `content` is required, so the memory in force
+  listed as an item still carries its text there (twice at most, never once
+  per outdated item). On an outdated item with `current`, `superseded_by` and
+  `current` come first in the object, so a client that shows the model the
+  serialised object shows the memory in force before the outdated text.
+- **`memory_list_recent` takes `include_history`.** Optional boolean: also list
+  entries that a later write superseded, each marked `superseded by <id>`.
+  Without it the feed still lists them while the account does not hide
+  superseded memories. Sent only when passed, with every request of a page.
+  The memory service has accepted it on the feed since history was added.
+- **`memory_list_recent` shows the chain.** An outdated entry is marked
+  `superseded by <id>`, an entry that superseded others `supersedes <ids>`, and
+  the current version prints first and once, as on `memory_read`; until now
+  the feed printed none of it, and an outdated entry and its correction looked
+  like two equal entries. The structured item carries `superseded_by`,
+  `current` and `supersedes`.
+- **`memory_read` shows what an entry superseded:** `supersedes <ids>` under
+  its id, and `supersedes` in the structured item. An id that is an entry of
+  the same answer names it: `(entry 2)`.
+
+A memory service that does not send `current` (one from before it, or one
+that has not turned it on, or a request whose own filters leave the memory in
+force out) gets the entry as before, with the new mark under its id:
+`superseded by <id>: this entry is marked as outdated`.
+
+### Changed
+
+- **"superseded by", not "replaced by".** The mark under an outdated entry of
+  `memory_read` and `memory_history` read `replaced by <id>`; it now reads
+  `superseded by <id>: this entry is marked as outdated`, and
+  `memory_history`'s `replaces <ids>` reads `supersedes <ids>`. The earlier
+  memory is not replaced: it keeps its text and stays readable. The
+  `include_history` description of `memory_read` says the same.
+- **An unscoped answer names up to fifteen shared rooms** it did not search;
+  it named five and counted the rest, so an account with a room per
+  application could be told about a dozen rooms and shown five. The note is
+  about 5,200 characters at most with fifteen long room names, and the page
+  reserves room for it; `structuredContent.rooms_not_searched` lists every live
+  room, as before.
+
 ## [0.22.0] — 2026-12-24
 
 Minor: one tool is added (`memory_history`), `memory_write` gains one optional

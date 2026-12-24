@@ -16,16 +16,20 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
   CURSOR_RE,
+  chainLegendNames,
+  chainView,
+  cleanIds,
   formatDateTag,
   formatReadItem,
   conceptLiteral,
   conceptsNeedLegend,
   itemConcepts,
   formatRecentPage,
+  MAX_ID_CHARS,
   RECENT_CONCEPT_LITERAL_MAX,
   rawAuthorName,
   safeInline,
-  structuredItem,
+  structuredChainItem,
   structuredReadItem,
   type ReadItem,
   type RecentItem,
@@ -413,19 +417,6 @@ const PROBE_TIMEOUT_MS = 4000;
  */
 const SUPERSEDES_MAX_ITEMS = 32;
 
-/** Longest id printed back from the service; ids are opaque strings here
- *  (OD-7), so there is no format to check, only inline safety. */
-const MAX_ID_CHARS = 200;
-
-/** A list of ids from the service, each normalised like `reason`
- *  (structuredText), so one value serves the text and the structure. What is
- *  not a usable id is left out. */
-function cleanIds(ids: unknown): string[] {
-  return Array.isArray(ids)
-    ? ids.flatMap((id) => structuredText(id, MAX_ID_CHARS) ?? [])
-    : [];
-}
-
 /** One revision as `GET /memory/atoms/{id}/chain` sends it (core:
  *  ChainRevisionSchema). `supersedes` and `superseded_by` are omitted when
  *  empty; there is no provenance and no event date on it. */
@@ -557,17 +548,46 @@ const MEMORY_ITEM_OUTPUT = {
 };
 
 /**
- * memory_read's item: the shared shape plus `superseded_by`, which core sends on
- * a replaced revision. Declared here and not in MEMORY_ITEM_OUTPUT because
- * memory_list_recent shares that shape and its feed does not request history.
+ * The item of memory_read and memory_list_recent: the shared shape plus the
+ * chain, which core sends on both (render.ts, CHAINS). Until 0.23 only
+ * memory_read declared `superseded_by`, because only it could ask for history;
+ * the feed takes `include_history` too now, and the two items are one shape
+ * again. memory_history keeps its own revision shape.
  */
-const READ_ITEM_OUTPUT = {
+const CHAIN_ITEM_OUTPUT = {
   ...MEMORY_ITEM_OUTPUT,
   superseded_by: z
     .string()
     .optional()
     .describe(
-      "Id of the memory that replaced this one. Present only on a replaced memory, which a read returns when include_history is true or when the account does not hide replaced memories.",
+      "Id of the memory that superseded this one: this one is marked as outdated and stays readable. Present only on such a memory, which a read or a feed returns with include_history, or when the account does not hide superseded memories.",
+    ),
+  current: z
+    .object({
+      memory_id: z.string().describe("Id of the current version."),
+      content: z
+        .string()
+        .optional()
+        .describe(
+          "Its text. Carried once per answer: absent when an earlier item already carries it, as its own content or in its current.",
+        ),
+      domain: z
+        .string()
+        .optional()
+        .describe("Its domain; it can differ from this memory's."),
+      created_at: MEMORY_ITEM_OUTPUT.created_at,
+      occurred_at: MEMORY_ITEM_OUTPUT.occurred_at,
+      author: MEMORY_ITEM_OUTPUT.author,
+    })
+    .optional()
+    .describe(
+      "The current version: the memory in force at the end of this memory's chain. After several corrections it is the last one, while superseded_by names the next. Present only next to superseded_by, and only when the memory service sends it; absent when no memory is in force, or when the request's own filters leave it out.",
+    ),
+  supersedes: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "Ids of the memories this one superseded, which are marked as outdated and stay readable; absent when none.",
     ),
 };
 
@@ -1280,22 +1300,22 @@ export function registerMemoryTools(
           .boolean()
           .optional()
           .describe(
-            "Also return memories that were replaced by a later write; each one is" +
-              " marked with the id that replaced it. History is returned in the" +
-              " domain where the replaced memory is stored. This makes replaced" +
-              " memories eligible to appear under normal ranking and top_k; it is" +
-              " not a promise of the complete history.",
+            "Also return memories that a later write superseded; each one stays" +
+              ' readable and is marked "superseded by <id>". History is returned in' +
+              " the domain where the superseded memory is stored. This makes" +
+              " superseded memories eligible to appear under normal ranking and" +
+              " top_k; it is not a promise of the complete history.",
           ),
         concept: conceptFilterField(
           "Only memories that carry this concept (at most 200 characters), matched exactly, case included: pass one the way an entry shows it, without the quotes. Combines with domain, since, until and the other filters. Approximate: a rare concept can return fewer than top_k, or none. For every entry that carries a concept, use memory_list_recent with concept.",
         ),
       },
-      // Item shape is MEMORY_ITEM_OUTPUT (above), shared with
-      // memory_list_recent's outputSchema as of S5; see that constant's
-      // comment for provenance and the OD-7 id-type note.
+      // Item shape is CHAIN_ITEM_OUTPUT (above): MEMORY_ITEM_OUTPUT plus the
+      // chain, shared with memory_list_recent's outputSchema; see those
+      // constants' comments for provenance and the OD-7 id-type note.
       outputSchema: {
         items: z
-          .array(z.object(READ_ITEM_OUTPUT))
+          .array(z.object(CHAIN_ITEM_OUTPUT))
           .describe("Matching memories, ordered per order_by."),
         rooms_not_searched: ROOMS_NOT_SEARCHED_OUTPUT,
       },
@@ -1521,7 +1541,10 @@ export function registerMemoryTools(
       // description always promised ids for memory_feedback/memory_delete;
       // the old render never delivered them, making both uncallable from
       // read results).
-      const lines = items.map((item, i) => formatReadItem(item, i));
+      // One chain view for the answer: an outdated entry prints its memory in
+      // force first, and each text stands once on the page (render.ts, CHAINS).
+      const view = chainView(items);
+      const lines = items.map((item, i) => formatReadItem(item, i, view));
 
       // `?? 0` prints a FABRICATED `(0ms)` when the server sent no timing — the
       // same class as "Associations: 0" for an unknown count, which memory_stats
@@ -1564,9 +1587,12 @@ export function registerMemoryTools(
       // none when one is present, and so an answer has one legend, at its end.
       const scope = searched ? undefined : await probeScope(searched);
       const roomNote = scope ? readScopeNote(scope) : "";
+      // A memory in force prints its own domain and author tags, so those
+      // names are candidates too.
       const legendNames = [
         ...items.map((it) => it?.domain),
         ...items.map((it) => rawAuthorName(it?.provenance)),
+        ...chainLegendNames(items),
       ];
       // Each printed concept is an exact literal, so one with an invisible
       // character brings the legend too (#273). Judged under the concept cap,
@@ -1588,7 +1614,7 @@ export function registerMemoryTools(
           ...items.flatMap((it) => itemConcepts(it?.concepts)),
         ),
         {
-          items: items.map(structuredReadItem),
+          items: items.map((item, i) => structuredChainItem(item, i, view)),
           ...roomsNotSearchedField(scope, "memory_read"),
         },
       );
@@ -1633,9 +1659,11 @@ export function registerMemoryTools(
    * THE ROOM NOTE IS OUTSIDE IT. An UNSCOPED page ends with the rooms it did
    * not cover, and that note is known only after the loop, because the room
    * list is fetched only once the feed has answered. So a page can exceed this
-   * budget by the note: at most about 2,200 characters (five room names of up
-   * to 256 characters, their addresses, fixed text and the escape legend).
-   * MAX_RESULT_CHARS still holds, because capResult reserves the note.
+   * budget by the note: about 5,200 characters at most with real room
+   * addresses (fifteen room names of up to 256 characters since 0.23, their
+   * addresses, fixed text and the escape legend; 7,600 if every address were
+   * the longest this client prints). MAX_RESULT_CHARS still holds, because
+   * capResult reserves the note.
    */
   const LIST_PAGE_CHAR_BUDGET = 40_000;
 
@@ -1729,9 +1757,19 @@ export function registerMemoryTools(
           .describe(
             "Opaque cursor from a previous page's 'More older entries exist' line — continues the listing without skips or duplicates. Pass the same `time_basis` as the call that returned it; the service refuses a cursor with the other one.",
           ),
+        include_history: z
+          .boolean()
+          .optional()
+          .describe(
+            "Also list entries that a later write superseded; each one stays" +
+              ' readable and is marked "superseded by <id>". Without it the feed' +
+              " still lists them while the account does not hide superseded" +
+              " memories. They keep their place in the feed's order and count" +
+              " toward limit; for every revision of one memory use memory_history.",
+          ),
       },
-      // Item shape is MEMORY_ITEM_OUTPUT, shared with memory_read's
-      // outputSchema (S5, structured-output plan; see that constant's
+      // Item shape is CHAIN_ITEM_OUTPUT, shared with memory_read's
+      // outputSchema (S5, structured-output plan; see MEMORY_ITEM_OUTPUT's
       // comment). `next_cursor` copies the connector's own field, same name
       // and meaning (mnemoverse-mcp-remote `memoryListRecentOutput`), but
       // this package derives it differently, because it pages through
@@ -1739,7 +1777,7 @@ export function registerMemoryTools(
       // `acceptedCursor` where the value is produced, below.
       outputSchema: {
         items: z
-          .array(z.object(MEMORY_ITEM_OUTPUT))
+          .array(z.object(CHAIN_ITEM_OUTPUT))
           .describe(
             "Entries newest-first, by the time `time_basis` names (default: occurred_at when set, otherwise created_at).",
           ),
@@ -1773,6 +1811,7 @@ export function registerMemoryTools(
       cursor,
       time_basis,
       concept,
+      include_history,
     }) => {
       // ONE value for the request and for every decision about it — see the note
       // at the top of memory_read.
@@ -1821,6 +1860,9 @@ export function registerMemoryTools(
                 // under, so dropping it after the first request would be a 400.
                 time_basis,
                 concept,
+                // The same with every sub-request: a page lists history either
+                // throughout or not at all.
+                include_history,
               }),
             ),
           });
@@ -2109,7 +2151,11 @@ export function registerMemoryTools(
       const legendNames = [
         ...items.map((it) => it?.domain),
         ...items.map((it) => rawAuthorName(it?.provenance)),
+        ...chainLegendNames(items),
       ];
+      // The same view formatRecentPage builds over the same page, so the data
+      // carries the memory in force where the text prints it.
+      const view = chainView(items);
       return structured(
         // The page body comes from src/render.ts; the escape legend is
         // applied HERE, to the CAPPED text. formatRecentPage used to append
@@ -2152,7 +2198,7 @@ export function registerMemoryTools(
           ...items.flatMap((it) => itemConcepts(it?.concepts)),
         ),
         {
-          items: items.map(structuredItem),
+          items: items.map((item, i) => structuredChainItem(item, i, view)),
           ...roomsNotSearchedField(scope, "memory_list_recent"),
           // Same field name and meaning as the connector's `next_cursor`
           // (mnemoverse-mcp-remote `memoryListRecentOutput`): the cursor a
@@ -4029,18 +4075,20 @@ export function registerMemoryTools(
         concepts: rev.concepts,
         created_at: rev.created_at,
         superseded_by: rev.superseded_by,
+        supersedes: rev.supersedes,
       }));
       const supersedes = chain.map((rev) => cleanIds(rev.supersedes));
 
-      const linksOf = (i: number): string =>
-        (supersedes[i].length > 0 ? `\n   replaces ${supersedes[i].join(", ")}` : "") +
-        (chain[i].is_head ? "\n   current" : "");
-      const full = items.map((item, i) => formatReadItem(item, i) + linksOf(i));
+      // The links print as on memory_read ("superseded by", "supersedes", each
+      // id with the entry that holds it here); the head adds "current".
+      const view = chainView(items);
+      const linksOf = (i: number): string => (chain[i].is_head ? "\n   current" : "");
+      const full = items.map((item, i) => formatReadItem(item, i, view) + linksOf(i));
       // The same entry without its text and concepts, for a history too long
       // for one page: the order, the dates and the links stay complete.
       const brief = items.map(
         (item, i) =>
-          formatReadItem({ ...item, content: "(text left out)", concepts: [] }, i) +
+          formatReadItem({ ...item, content: "(text left out)", concepts: [] }, i, view) +
           linksOf(i),
       );
 

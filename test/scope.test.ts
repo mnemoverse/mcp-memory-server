@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   classifyRooms,
+  MAX_LISTED,
   probeReadScope,
   probeRoomScope,
   readScopeNote,
@@ -114,12 +115,24 @@ describe("classifyRooms — the four things an unscoped read can know about room
     expect(noteFor([room("solo", "room_01S")])).toContain("1 room went unsearched");
   });
 
-  it("collapses a long list instead of flooding the answer", () => {
-    const many = Array.from({ length: 9 }, (_, i) => room(`r${i}`, `room_0${i}`));
+  // 0.23.0 changes this case: the note names up to fifteen rooms (it named
+  // five), so nine rooms are all named now and the collapse starts at sixteen.
+  it("names up to fifteen rooms: a dozen are all named, with no count", () => {
+    expect(MAX_LISTED).toBe(15);
+    const twelve = Array.from({ length: 12 }, (_, i) => room(`r${i}`, `room_0${i}`));
+    const note = noteFor(twelve);
+    expect(note).toContain("12 rooms went unsearched");
+    for (let i = 0; i < 12; i++) expect(note).toContain(`"r${i}" — domain="xroom:room_0${i}"`);
+    expect(note).not.toContain("more (memory_list_rooms)");
+  });
+
+  it("collapses a longer list instead of flooding the answer", () => {
+    const many = Array.from({ length: 20 }, (_, i) => room(`r${i}`, `room_0${i}`));
     const note = noteFor(many);
-    expect(note).toContain("9 rooms");
-    expect(note).toContain("…and 4 more (memory_list_rooms)");
-    expect(note).not.toContain('"r5"');
+    expect(note).toContain("20 rooms");
+    expect(note).toContain('"r14"');
+    expect(note).toContain("…and 5 more (memory_list_rooms)");
+    expect(note).not.toContain('"r15"');
   });
 
   it("falls back to xroom:<id> when the server omits the address", () => {

@@ -59,6 +59,7 @@ export interface RecentArgs {
   cursor?: string;
   time_basis?: "event" | "added";
   concept?: string;
+  include_history?: boolean;
 }
 
 export interface WriteArgs {
@@ -160,6 +161,12 @@ export function recentRequestBody(a: RecentArgs): Record<string, unknown> {
     // exactly, so it goes through untouched. It travels with every sub-request
     // of a page, cursor included: a cursor does not carry the concept.
     ...(a.concept ? { concept: a.concept } : {}),
+    // As on memory_read: sent exactly when the caller passed a boolean, so
+    // every body for a caller that never passes it stays byte-identical. Core
+    // has accepted it on the feed since D2 (default false).
+    ...(typeof a.include_history === "boolean"
+      ? { include_history: a.include_history }
+      : {}),
   };
 }
 

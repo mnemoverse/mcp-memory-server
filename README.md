@@ -633,7 +633,7 @@ What each tool sends:
 | `memory_write` | the `content`, `concepts`, and `domain` you pass, and the `supersedes` ids and `occurred_at` when you pass them |
 | `memory_read` | the `query`, plus any filters: `domain`, `since`/`until`, `exclude_author`, `top_k`, `order_by`, `include_history`, `concept` |
 | `memory_history` | the `memory_id`, in the address of a GET with no request body |
-| `memory_list_recent` | the feed filters: `domain`, `since`/`until`, `time_basis`, `concept`, `exclude_author`, `limit`, `cursor` |
+| `memory_list_recent` | the feed filters: `domain`, `since`/`until`, `time_basis`, `concept`, `exclude_author`, `limit`, `cursor`, `include_history` |
 | `memory_feedback` | the `memory_ids` being rated (sent to the API as `atom_ids`), the `outcome` score, and the `domain` when you pass one (a shared room's address) |
 | `memory_create_room` | the room `name` and `description` |
 | `memory_invite_to_room` | the `room_id`, invite `scope`, and expiry |
