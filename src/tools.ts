@@ -2862,7 +2862,7 @@ export function registerMemoryTools(
     "memory_create_room",
     {
       description:
-        "Create a SHARED memory room — a space OTHER people's assistants can read, and write too when their membership scope is read_write, across the AI tools members connect to Mnemoverse. Members can access the room's existing history, including memories saved before they joined; joining does not expose their private account memory. Use when the user wants to share context or collaborate with someone else (e.g. 'make a room for me and my teammate'). Returns the room's address; pass that address as the `domain` on memory_write/memory_read to use it, and on memory_list_recent to catch up on what others added. People join through an invite minted with memory_invite_to_room.",
+        "Create a SHARED memory room — a space OTHER people's assistants can read, and write too when their membership scope is read_write, across the AI tools members connect to Mnemoverse. Members can access the room's existing history, including memories saved before they joined; joining does not expose their private account memory. Use when the user wants to share context or collaborate with someone else (e.g. 'make a room for me and my teammate'). Returns the room's address; pass that address as the `domain` on memory_write/memory_read to use it, and on memory_list_recent with time_basis 'added' to catch up on what others added. People join through an invite minted with memory_invite_to_room.",
       inputSchema: {
         name: z
           .string()
@@ -2924,7 +2924,7 @@ export function registerMemoryTools(
       const text =
         address && roomId
           ? `Created shared room ${roomName}. Address: ${address}\n` +
-            `Use it now: pass domain="${address}" on memory_write / memory_read, and on memory_list_recent to catch up on what others added.\n` +
+            `Use it now: pass domain="${address}" on memory_write / memory_read, and on memory_list_recent with time_basis "added" to catch up on what others added.\n` +
             (roomId
               ? `To add someone: call memory_invite_to_room with room_id="${roomId}".`
               : "")
@@ -3231,10 +3231,10 @@ export function registerMemoryTools(
         !address || !roomId
           ? `The server did not return a room address — retry, or check that your API key is set.`
           : verdict === "read_write"
-            ? `Use it: pass domain="${address}" on memory_write / memory_read to read and write the shared room, and on memory_list_recent to catch up on what is new.`
+            ? `Use it: pass domain="${address}" on memory_write / memory_read to read and write the shared room, and on memory_list_recent with time_basis "added" to catch up on what is new.`
             : verdict === "read"
-              ? `Use it: pass domain="${address}" on memory_read or memory_list_recent to read it; this membership is read-only, so memory_write to that address will be refused.`
-              : `Use it: pass domain="${address}" on memory_read or memory_list_recent to read it — the server did not report this membership's write access, so whether memory_write to that address would succeed is unknown.`;
+              ? `Use it: pass domain="${address}" on memory_read or memory_list_recent to read it (to catch up on what is new, pass time_basis "added" to memory_list_recent); this membership is read-only, so memory_write to that address will be refused.`
+              : `Use it: pass domain="${address}" on memory_read or memory_list_recent to read it (to catch up on what is new, pass time_basis "added" to memory_list_recent) — the server did not report this membership's write access, so whether memory_write to that address would succeed is unknown.`;
       // No usable address or room_id: the reply is the same text as before
       // this schema existed (the prefix line plus the degrade sentence), now
       // isError: true, since there is no honest structuredContent for a join

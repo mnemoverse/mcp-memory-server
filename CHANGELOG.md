@@ -119,6 +119,11 @@ again: they allow no unknown fields, so it rejects an item that carries
   `memory_write` have no date of their own.** Its description, `time_basis` and
   the text of an empty feed now name the event date (`occurred_at`) instead of
   listing which clients can set one.
+- **Room guidance names the saved time.** The answers of `memory_create_room`
+  and `memory_join_room`, and the description of the first, tell a member to
+  catch up with `memory_list_recent` and `time_basis: "added"`. A room entry can
+  now carry an event date, and one that is earlier than the reader's last look
+  is missing from a feed ordered by event date.
 - **A refused write says what happened.** The hosted service now refuses a write
   as a duplicate only when its exact text is already saved in the same domain or
   shared room; a similar memory is stored. This package still answered that
