@@ -542,6 +542,12 @@ const MEMORY_ITEM_OUTPUT = {
     .describe(
       "UTC creation instant, ISO-8601; absent on legacy memories without a timestamp.",
     ),
+  occurred_at: z
+    .string()
+    .optional()
+    .describe(
+      "UTC instant the remembered thing happened, ISO-8601; present only when the write gave one.",
+    ),
   author: z
     .string()
     .optional()

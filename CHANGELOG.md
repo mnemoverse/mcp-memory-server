@@ -60,9 +60,11 @@ git history and the GitHub releases are the record.
 
 Minor: one tool is added (`memory_history`), `memory_write` gains one optional
 parameter (`occurred_at`), and its output gains one optional field
-(`duplicate_of`). No tool, no existing parameter and no annotation is removed,
-renamed or retyped; a call that does not pass `occurred_at` sends the same
-request as before. The text of a refused write changes.
+(`duplicate_of`). The structured item of `memory_read` and `memory_list_recent`
+gains one optional field (`occurred_at`). No tool, no existing parameter and no
+annotation is removed, renamed or retyped; a call that does not pass
+`occurred_at` sends the same request as before. The text changes for a refused
+write and for an entry that has an event date.
 
 ### Added
 
@@ -79,6 +81,13 @@ request as before. The text of a refused write changes.
   Unix seconds and store a date in 1970. The date is set once, with the write.
   The result repeats the date that was sent. A self-hosted memory service from
   before this field may refuse a write that carries it.
+- **`memory_read` and `memory_list_recent` show the event date.** An entry that
+  has one now reads `happened 2026-11-04 · saved 2026-12-24 09:15Z` where it used
+  to show the saved date alone, so a feed ordered by event date no longer looks
+  out of order. A date given without a time prints as a date; one with a time
+  prints to the minute in UTC, as the saved date does. The structured item
+  carries it as `occurred_at`, a new optional field. An entry without an event
+  date is unchanged. Memories imported with a date show it too.
 - **`memory_history`, a twelfth tool: every revision of one memory (#255).** It
   takes the `memory_id` of any revision and lists them oldest to newest: the
   text, the domain, the concepts, the date each was saved, what replaced what,
