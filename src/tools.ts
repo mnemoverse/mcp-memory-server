@@ -4071,7 +4071,7 @@ export function registerMemoryTools(
       const neverReplaced =
         count === 1 && current === 0 && dangling.length === 0 && !truncated;
       const head = neverReplaced
-        ? "This memory has never been replaced: it has one revision."
+        ? `This memory has never been replaced. Its one revision is number ${named(current)}.`
         : `${count} revision${count === 1 ? "" : "s"} of this memory, oldest to newest; dates are when each was saved.` +
           (current !== -1
             ? ` Number ${named(current)} is the current one.`

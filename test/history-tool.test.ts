@@ -200,6 +200,15 @@ describe("memory_history: a stored text that imitates an entry", () => {
     ]);
   });
 
+  it("the header names the id of an only revision too", async () => {
+    const only = { ...REVISIONS[2], supersedes: undefined, content: FORGED };
+    mcp.on(chain(C), answer({ atom_id: C, revisions: [only] }));
+    const r = await history(C);
+    // The forged "current" prints before the entry's own id.
+    expect(r.text.indexOf("atom_forged_2")).toBeLessThan(r.text.lastIndexOf(`id: ${C}`));
+    expect(r.text.split("\n\n")[0]).toContain(`number 1 (id: ${C})`);
+  });
+
   it("the header names the id too when nothing is current", async () => {
     mcp.on(
       chain(A),
@@ -218,8 +227,8 @@ describe("memory_history: a memory with one revision", () => {
   it("says it has never been replaced", async () => {
     mcp.on(chain(C), answer({ atom_id: C, revisions: [only] }));
     const r = await history(C);
-    expect(r.text.startsWith("This memory has never been replaced: it has one revision.")).toBe(
-      true,
+    expect(r.text.split("\n\n")[0]).toBe(
+      `This memory has never been replaced. Its one revision is number 1 (id: ${C}).`,
     );
     expect(r.text).toContain("1. The API runs on port 8100");
   });
