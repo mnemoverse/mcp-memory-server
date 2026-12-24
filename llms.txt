@@ -19,7 +19,7 @@ Parameters:
 - supersedes (string[], optional): memory_id values of memories this write corrects or replaces, 1-32 distinct ids. Use only for memories you have checked are outdated or wrong; the replaced memories stay recoverable with include_history. Not supported in shared rooms (xroom: domains).
 - occurred_at (ISO-8601 string, optional): when the remembered thing happened, when that is not now, e.g. "2026-11-04"; no offset = UTC. Not a guess and not a plan: a value more than 5 minutes in the future, or before 1970, is refused. Set once, with the write; created_at still records when it was saved.
 
-Returns: {stored: boolean, atom_id: string|null, importance: number, reason: string}, plus superseded (the ids this write replaced) when `supersedes` replaced any.
+Returns: {stored: boolean, memory_id: string|null, importance: number, reason: string}, plus superseded (the ids this write replaced) when `supersedes` replaced any. The hosted service refuses a write as a duplicate only when its exact text is already saved in the same domain: stored is then false, reason is "exact_duplicate", importance is absent, and duplicate_of is the id of the memory that holds the text.
 
 ### memory_read
 Search memories by natural language query. Returns most relevant stored memories ranked by relevance.

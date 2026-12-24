@@ -71,6 +71,9 @@ git history and the GitHub releases are the record.
   Unix seconds and store a date in 1970. The date is set once, with the write.
   The result repeats the date that was sent. A call without `occurred_at` sends
   the same request as before.
+- **`memory_write` returns `duplicate_of`:** the id of the memory that already
+  holds the same text, when the write was refused as an exact duplicate. A new
+  optional field of its `outputSchema`.
 
 ### Changed
 
@@ -78,6 +81,21 @@ git history and the GitHub releases are the record.
   `memory_write` have no date of their own.** Its description, `time_basis` and
   the text of an empty feed now name the event date (`occurred_at`) instead of
   listing which clients can set one.
+- **A refused write says what happened.** The hosted service now refuses a write
+  as a duplicate only when its exact text is already saved in the same domain or
+  shared room; a similar memory is stored. This package still answered that
+  near-duplicates are refused, printed a novelty score of 1.00 and advised
+  writing only what is different. For an exact duplicate it now says that the
+  text is already saved, gives that memory's id, and says that nothing new was
+  stored and there is no need to write it again. When concepts or an event date
+  were sent, it adds that they did not change the existing memory. In
+  `structuredContent` such an answer carries `duplicate_of` and no
+  `importance`. The old text stays for a self-hosted or older service that
+  gives a similarity reason. A refusal with another reason, or with none, no
+  longer names a mechanism or prints a score.
+- **The descriptions of `memory_write` and `memory_read` no longer say that a
+  similar memory is refused.** The same goes for the `stored`, `reason` and
+  `importance` fields, the README, `llms.txt` and `llms-install.md`.
 
 ## [0.21.0] — 2026-12-19
 

@@ -711,7 +711,7 @@ describe("the load-bearing sentences, as returned", () => {
     mcp.on(WRITE, {
       stored: false,
       importance: 0.412,
-      // Core's only rejection reason. safeInline relayed it as "Below importance
+      // Core's similarity refusal. safeInline relayed it as "Below importance
       // threshold 0.412 0.500" — the `<` and both parentheses deleted from a
       // quote whose label promises it is verbatim, leaving two unlabelled
       // numbers in an order-only relation.
@@ -1793,17 +1793,14 @@ describe("a result body this client cannot read is never an absence claim", () =
     expect(result.text).not.toContain("NOT STORED");
   });
 
-  it("memory_write: an explicit stored:false keeps the refusal AND its mechanism", async () => {
-    // The guard must narrow to bodies that said nothing — a body that really
-    // said `false` is core speaking, and the near-duplicate sentence is true
-    // for every rejection this client can receive.
+  it("memory_write: an explicit stored:false is a refusal, with no mechanism the server did not name", async () => {
+    // The guard must narrow to bodies that said nothing: a body that really
+    // said `false` is core speaking.
     mcp.on(WRITE, { stored: false });
 
     const text = await mcp.callText("memory_write", { content: "x" });
 
-    expect(text.startsWith("NOT STORED — nothing was saved.")).toBe(true);
-    expect(text).toContain("a near-duplicate is refused");
-    expect(text).not.toContain("does not recognise");
+    expect(text).toBe("NOT STORED — nothing was saved. The service gave no reason.");
   });
 
   it("genuinely empty arrays keep their plain answers — the guard does not overreach", async () => {

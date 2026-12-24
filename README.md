@@ -200,7 +200,7 @@ Zed also accepts the URL itself (`"url": "https://mcp.mnemoverse.com/mcp"`) and 
 
 First ask the agent to call `memory_stats` and inspect the actual response. A successful result confirms read access, including an empty account. Visible tools alone do not. If you only wanted to connect memory, you can stop here; writing has not been tested.
 
-For a save-and-recall test you want to run, choose a harmless true fact, then ask the agent to save it with `memory_write` in a domain such as `setup-check`. Check the tool result before treating the fact as saved. `NOT STORED` or `stored: false` means no new memory was saved: keep the returned reason, do not assume it was a duplicate, and do not retry writes blindly.
+For a save-and-recall test you want to run, choose a harmless true fact, then ask the agent to save it with `memory_write` in a domain such as `setup-check`. Check the tool result before treating the fact as saved. `NOT STORED` or `stored: false` means no new memory was saved. The reason `exact_duplicate` means the same text is already saved, and the result names that memory; for any other reason, keep it as returned, do not assume a duplicate, and do not retry writes blindly.
 
 After a successful write, open a **new chat / new session** and ask the agent to call `memory_read` for that fact in the same domain.
 

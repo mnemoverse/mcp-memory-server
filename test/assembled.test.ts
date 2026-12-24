@@ -889,9 +889,9 @@ const SITUATIONS: readonly Situation[] = [
       expect(text).not.toContain("Server reason");
       expect(text).not.toContain("Novelty score");
       expect(text).not.toContain("0.00");
-      // The general mechanism may still be stated — it is a property of the
-      // gate, not a claim about this call.
-      expect(text).toMatch(/Writes are gated on/);
+      // No mechanism either: there is more than one, and none was named.
+      expect(text).not.toMatch(/gated|duplicate/);
+      expect(text).toContain("The service gave no reason.");
     },
   },
   {
@@ -907,6 +907,7 @@ const SITUATIONS: readonly Situation[] = [
       // the label makes. Neither can be expressed as a property of the text, so
       // the phrase is pinned.
       expect(text).toContain("Server reason: (too long to quote exactly).");
+      expect(text).not.toContain("gave no reason");
       // Not one character of the unreproducible value is printed.
       expect(text).not.toContain("RR");
     },

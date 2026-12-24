@@ -457,6 +457,24 @@ function conceptFilterField(description: string) {
 }
 
 /**
+ * Why a write was not stored, read from core's `reason`.
+ *
+ * `exact_duplicate` is all the hosted service answers since 2026-12-20. The
+ * two similarity refusals come from the gate an older or self-hosted core can
+ * still run, in its own words for a room and for any other domain. Anything
+ * else claims no mechanism.
+ */
+function refusalKind(
+  reason: unknown,
+): "exact_duplicate" | "similar" | "similar_in_room" | "other" {
+  if (typeof reason !== "string") return "other";
+  if (reason === "exact_duplicate") return "exact_duplicate";
+  if (reason.startsWith("Below importance threshold")) return "similar";
+  if (reason.startsWith("Refused as a duplicate: by embedding")) return "similar_in_room";
+  return "other";
+}
+
+/**
  * An event date opens with a full calendar date. Checked here because core
  * reads a bare number as Unix seconds: "2026" is accepted and stored as
  * 1970-01-01T00:33:46Z, and a stored event date cannot be changed. Everything
@@ -767,7 +785,7 @@ export function registerMemoryTools(
     "memory_write",
     {
       description:
-        "Store a long-term memory that persists across sessions and across every AI tool the user has connected to Mnemoverse. Suited to durable information: a stated preference, a decision, a fact about people, roles or project setup, a lesson learned; transient chatter that only matters this turn does not belong here. Never store passwords, API keys, payment data, MFA codes, government IDs, or health records. Behavior: outside shared rooms, a novelty gate refuses a write the embedder cannot tell apart from a memory already stored in the same domain, so the result tells you whether the memory was stored or refused. Write `content` as a self-contained statement that still makes sense when recalled out of context. To correct a memory you have checked is outdated, pass its memory_id in supersedes.",
+        "Store a long-term memory that persists across sessions and across every AI tool the user has connected to Mnemoverse. Suited to durable information: a stated preference, a decision, a fact about people, roles or project setup, a lesson learned; transient chatter that only matters this turn does not belong here. Never store passwords, API keys, payment data, MFA codes, government IDs, or health records. Behavior: the result says whether the memory was stored. The hosted service refuses a write as a duplicate only when its exact text is already saved in the same domain, and then names that memory. Write `content` as a self-contained statement that still makes sense when recalled out of context. To correct a memory you have checked is outdated, pass its memory_id in supersedes.",
       inputSchema: {
         content: z
           .string()
@@ -847,9 +865,7 @@ export function registerMemoryTools(
       outputSchema: {
         stored: z
           .boolean()
-          .describe(
-            "Whether the memory passed the novelty gate and was stored.",
-          ),
+          .describe("Whether the memory was stored."),
         memory_id: z
           .string()
           .nullable()
@@ -860,13 +876,19 @@ export function registerMemoryTools(
           .string()
           .optional()
           .describe(
-            'The memory service\'s own explanation of this outcome, quoted as sent — when stored is false this is the ONLY statement of WHY, e.g. "Below importance threshold (0.047 < 0.1)". Ordinary text is preserved exactly; only control, bidi, zero-width, and repeated-whitespace characters are normalized before display, and the value is capped at 400 characters. Absent when the service sent no explanation, or when nothing remains after that normalization.',
+            'The memory service\'s own explanation: "exact_duplicate" when the same text is already saved in the domain; an older or self-hosted service can also refuse a near-duplicate ("Below importance threshold (0.047 < 0.1)"). Ordinary text is preserved exactly; only control, bidi, zero-width, and repeated-whitespace characters are normalized before display, and the value is capped at 400 characters. Absent when none was sent or nothing remains.',
           ),
         importance: z
           .number()
           .optional()
           .describe(
-            "Novelty score for this write (0-1): how much it adds over the nearest memories already saved in the same domain. Outside shared rooms, a write that scores below the service's importance threshold is not stored, and `reason` says why when the service sends one. The score is approximate and can read lower for non-English text. It is not a verdict on whether the memory was worth keeping. Absent when the service sent no score.",
+            "Novelty score for this write (0-1): how much it adds over the nearest memories already saved in the same domain. The hosted service does not score writes and sends 1. An older or self-hosted service can refuse a write that scores low; that score is approximate and not a verdict on whether the memory was worth keeping. Absent on an exact duplicate, and when the service sent no score.",
+          ),
+        duplicate_of: z
+          .string()
+          .optional()
+          .describe(
+            "Identifier of the memory that already holds this exact text. Present only when reason is exact_duplicate.",
           ),
         superseded: z
           .array(z.string())
@@ -930,6 +952,7 @@ export function registerMemoryTools(
         atom_id?: string | null;
         importance?: number;
         reason?: string;
+        duplicate_of?: unknown;
         superseded?: unknown;
       }>("/memory/write", {
         method: "POST",
@@ -984,7 +1007,7 @@ export function registerMemoryTools(
           : "unknown";
 
       // `Server reason:` is a VERBATIM label, and safeInline made it a lie on
-      // every occurrence: core's only rejection reason is
+      // every occurrence: core's similarity refusal reads
       // "Below importance threshold (0.412 < 0.500)", whose parentheses and `<`
       // are outside the sanitiser's charset — so the relay read "Below importance
       // threshold 0.412 0.500", with the comparison operator and both delimiters
@@ -1077,85 +1100,65 @@ export function registerMemoryTools(
           },
         );
       }
-      // NOT STORED. The old wording ("Filtered — …") named the mechanism but
-      // never the outcome, so a caller could read it as a soft success and move
-      // on. In dogfooding this ate a CORRECTION to a wrong fact: the stale
-      // version stayed as the only record, and looked more authoritative for
-      // having no competitor (2026-08-07).
-      //
-      // The ADVICE was wrong until 2026-08-08, and wrong in a way that made
-      // things worse. It told the caller to rewrite the content as a cleaner
-      // factual statement — but the gate scores GEOMETRIC NOVELTY against the
-      // nearest existing atom in the same domain, not phrasing or factuality.
-      // "Below importance threshold" means TOO SIMILAR TO SOMETHING ALREADY
-      // STORED. A rewrite of the same fact therefore produces a near-identical
-      // embedding, scores the same or lower, and is rejected again — and the old
-      // text ended with "write it again", so a compliant agent looped. It was
-      // anti-correlated with the mechanism in exactly the case it was written
-      // for: a correction, which is by nature similar to what it corrects.
-      // WHAT IS CONDITIONAL HERE, stated exactly, because a previous
-      // version of this comment claimed more than the code does.
-      //
-      // Conditional: the SERVER'S VERDICT and the SCORE. `Server reason:`
-      // is printed only when `reason` came back, and `Novelty score` only
-      // when a numeric `importance` did — a live surface answers
-      // `{"stored":false}` with neither, and quoting a verdict nobody sent
-      // would be a claim on zero evidence.
-      //
-      // Unconditional: the MECHANISM sentence below, and it is not derived
-      // from this response. It is a statement about core: `/memory/write`
-      // refuses for exactly one reason — the importance gate, scoring
-      // geometric novelty against the nearest existing atom in the same
-      // domain, with "Below importance threshold (x < y)" as its only text
-      // (two branches in memory_engine, one reason). The BATCH endpoint has
-      // other failure paths; this client does not call it. So for any
-      // rejection this client can receive, that sentence is true whether or
-      // not the server bothered to say why. The earlier comment here read
-      // "the cause is named only when the server named it", which describes
-      // a draft that did not carry this sentence at all.
-      //
-      // NOT PRESENT AT ALL: a prediction about the retry. "Rewording will
-      // score the same or lower" was asserted as fact and is probably
-      // BACKWARDS — novelty decreases with similarity to the blocking
-      // memory, so a reworded sentence is usually LESS similar and scores
-      // HIGHER. And delete-then-write advice an earlier draft carried was
-      // impossible for a room write even when memory_delete still existed:
-      // the blocker is a room atom, which that tool could not touch either
-      // (reviews, 2026-08-08). Deletion is administrative-only now
-      // (2026-08-20), so this message never suggests it at all.
+      // NOT STORED: the outcome first, so it cannot be read as a soft success,
+      // then only what the server said. The mechanism and the advice depend on
+      // `reason`: rewording is right after a similarity refusal and useless
+      // after an exact duplicate, whose text is already saved.
+      const nothingReplaced =
+        supersedes !== undefined
+          ? " Nothing was replaced either: the memories listed in `supersedes` are unchanged."
+          : "";
+      const refusal = refusalKind(r.reason);
+      if (refusal === "exact_duplicate") {
+        const duplicateOf = structuredText(r.duplicate_of, MAX_ID_CHARS);
+        // Core applies nothing from a duplicate write to the memory it matches.
+        const ignored = [
+          ...(concepts?.length ? ["concepts"] : []),
+          ...(occurred_at ? ["event date"] : []),
+        ];
+        return structured(
+          `NOT STORED — this exact text is already saved in this ${isRoomDomain(domain) ? "room" : "domain"}` +
+            (duplicateOf === undefined ? "" : ` (ID: ${duplicateOf})`) +
+            ". Nothing new was stored, and there is no need to write it again." +
+            (ignored.length > 0
+              ? ` The ${ignored.join(" and ")} sent with this write did not change that memory.`
+              : "") +
+            nothingReplaced,
+          // No `importance`: core sends 1, which would read as "entirely new".
+          {
+            stored: false,
+            memory_id: null,
+            reason: "exact_duplicate",
+            ...(duplicateOf === undefined ? {} : { duplicate_of: duplicateOf }),
+          },
+        );
+      }
+      const why = {
+        similar:
+          " Writes are gated on how much a memory adds over what is already in the" +
+          " same domain, so a near-duplicate is refused. If the point is genuinely" +
+          " new, write what is DIFFERENT rather than restating the whole fact.",
+        similar_in_room:
+          " Restatements are allowed in rooms — this one was refused only" +
+          " because it is indistinguishable by embedding from a message" +
+          " already there. Similarity is judged on roughly the first 500" +
+          " tokens, so a long message that OPENS like an earlier one can" +
+          " land here even when its body differs: lead with what is new.",
+        other: reasonQuote ? "" : " The service gave no reason.",
+      }[refusal];
       return structured(
-        `NOT STORED — nothing was saved.` +
-          (supersedes !== undefined
-            ? ` Nothing was replaced either: the memories listed in \`supersedes\` are unchanged.`
-            : ``) +
-          (reasonQuote ? ` Server reason: ${reasonQuote}.` : ``) +
-          (importance === "unknown"
-            ? ``
+        "NOT STORED — nothing was saved." +
+          nothingReplaced +
+          (reasonQuote ? ` Server reason: ${reasonQuote}.` : "") +
+          (refusal === "other" || importance === "unknown"
+            ? ""
             : ` Novelty score ${importance}. The score is approximate (it can` +
-              ` read lower for non-English text), so read it as a rough hint` +
-              ` about similarity, not as a judgement of whether this memory was` +
-              ` worth keeping.`) +
-          (isRoomDomain(domain)
-            ? // ROOM RULE (core#482, 2026-08-13). A room is a message bus:
-              // the second agent's job is to receive a restatement of what
-              // the first was told, so a briefing or a status summary STORES
-              // here. Only a write the embedder cannot distinguish from one
-              // already present is refused. Telling a caller to "write the
-              // delta" in a room would be advice against the room's purpose.
-              ` Restatements are allowed in rooms — this one was refused only` +
-              ` because it is indistinguishable by embedding from a message` +
-              ` already there. Similarity is judged on roughly the first 500` +
-              ` tokens, so a long message that OPENS like an earlier one can` +
-              ` land here even when its body differs: lead with what is new.`
-            : ` Writes are gated on how much a memory adds over what is already in the` +
-              ` same domain, so a near-duplicate is refused. If the point is genuinely` +
-              ` new, write what is DIFFERENT rather than restating the whole fact.`),
+              " read lower for non-English text), so read it as a rough hint" +
+              " about similarity, not as a judgement of whether this memory was" +
+              " worth keeping.") +
+          why,
         // `memory_id` is a literal null on a refusal, per the field's own
-        // description ("null when it was not stored"); the connector's refusal
-        // fixtures carry `atom_id: null` as well. The connector forwards
-        // `res.atom_id` on both verdicts; this package does not forward an id
-        // for a write that was not stored, since a refusal carrying one would
-        // be a body this client cannot vouch for.
+        // description. An id on a body that says "not stored" is not forwarded.
         { stored: false, memory_id: null, ...optionalStructured },
       );
     },
@@ -1167,7 +1170,7 @@ export function registerMemoryTools(
     "memory_read",
     {
       description:
-        "Search long-term memory for user preferences, past decisions, project setup, people, or earlier context. The memory persists across sessions and across every AI tool the user has connected. It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. Returns matches ranked by relevance (or newest-first with order_by: 'recency'); each result carries an id; after the answer, memory_feedback takes these ids to record which memories helped. A correction is a fresh memory_write. Without supersedes it is stored alongside the earlier memory, which stays as it was, unless it is too close to an existing memory, in which case the write is refused; with supersedes, the earlier memory is marked replaced, is hidden from reads when the account hides replaced memories, and include_history returns it. No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API or with help from support.",
+        "Search long-term memory for user preferences, past decisions, project setup, people, or earlier context. The memory persists across sessions and across every AI tool the user has connected. It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. Returns matches ranked by relevance (or newest-first with order_by: 'recency'); each result carries an id; after the answer, memory_feedback takes these ids to record which memories helped. A correction is a fresh memory_write. Without supersedes it is stored alongside the earlier memory, which stays as it was; with supersedes, the earlier memory is marked replaced, is hidden from reads when the account hides replaced memories, and include_history returns it. No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API or with help from support.",
       inputSchema: {
         query: z
           .string()
