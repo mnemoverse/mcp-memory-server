@@ -93,8 +93,10 @@ the new fields.
   has one; its human principal never is. Its domain is printed when it differs
   from the outdated memory's. After several corrections the line names both
   the next revision (`superseded_by`) and the one in force. The memory in
-  force carries its own id on its line, so a reader who used that text rates
-  that id: `memory_feedback`'s `memory_ids` says so.
+  force carries its own id on its line, exactly as the service sent it, as an
+  entry's `id:` line does, and `current.memory_id` carries the same id, so a
+  reader who used that text rates that id: `memory_feedback`'s `memory_ids`
+  says so.
 - **Each text once per answer.** A chain of thirty checkpoints read with
   history brings the same `current` on twenty-nine entries. Its text is now
   printed at its first appearance in the answer and named after that (`the
@@ -147,6 +149,16 @@ force out) gets the entry as before, with the new mark under its id:
   about 5,200 characters at most with fifteen long room names, and the page
   reserves room for it; `structuredContent.rooms_not_searched` lists every live
   room, as before.
+
+### Fixed
+
+- **A feed page keeps its escape legend within its 40,000 characters.** When a
+  domain or an agent name on a `memory_list_recent` page prints with an escape
+  (an entry's own, or a memory in force's), the page ends with the legend that
+  explains the escapes, and the check that sizes the page now reserves room for
+  it. It reserved it only for an escaped concept, so a page at the limit could
+  end up to 275 characters over it. The note naming the rooms an unscoped page
+  did not search stays outside the 40,000, as before.
 
 ## [0.22.1] — 2026-12-25
 

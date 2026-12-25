@@ -437,15 +437,18 @@ export function cleanIds(ids: unknown): string[] {
 /**
  * An id as the wire sent it, for IDENTITY: map keys and comparisons use the
  * exact string, so two ids that print alike are still two ids. One that prints
- * as nothing (structuredText) is no id, as everywhere on this surface; what is
- * printed and carried is {@link printedId}.
+ * as nothing (structuredText) is no id, as everywhere on this surface. A link
+ * (`superseded by`, `supersedes`) is printed and carried as {@link printedId};
+ * the id of the memory in force is printed and carried as this exact string,
+ * like an entry's own `id:` line and `memory_id`, because memory_feedback is
+ * told to rate it and sends it on unchanged.
  */
 function wireId(v: unknown): string | undefined {
   return typeof v === "string" && structuredText(v, MAX_ID_CHARS) !== undefined ? v : undefined;
 }
 
-/** An id as printed and carried: normalised like `reason`. Only for a value
- *  {@link wireId} accepted. */
+/** A link id as printed and carried: normalised like `reason`. Only for a
+ *  value {@link wireId} accepted. */
 function printedId(id: string): string {
   return structuredText(id, MAX_ID_CHARS) ?? "";
 }
@@ -463,7 +466,8 @@ function supersededById(item: ReadItem | RecentItem): string | undefined {
 }
 
 /** A `current` this client can print: checked field by field, since the wire
- *  types are aspirational. `id` is the exact wire id (identity). */
+ *  types are aspirational. `id` is the exact wire id: identity, and what the
+ *  text and `current.memory_id` carry. */
 interface Current {
   id: string;
   content: string;
@@ -583,6 +587,9 @@ const OUTDATED = "this entry is marked as outdated";
  * The memory in force carries its own id on its line, `Current version (id:
  * …)`, the form memory_history's header names a revision in: a reader who used
  * that text rates that id, not the outdated entry's (memory_feedback says so).
+ * So that id is printed as the wire sent it, as the `id:` line prints an
+ * entry's own: memory_feedback sends the id it is given unchanged, and a
+ * normalised one would name no memory.
  */
 function chainedEntry(
   prefix: string,
@@ -609,7 +616,7 @@ function chainedEntry(
     );
   }
   const { rev, at } = shown;
-  const current = printedId(rev.id);
+  const current = rev.id;
   // After one correction the entry that superseded this one IS the memory in
   // force; after several, `superseded_by` names the next one and `current` the
   // last, and both are said.
@@ -650,13 +657,14 @@ export function chainLegendNames(items: readonly (ReadItem | RecentItem)[]): str
 }
 
 /** `current` in `structuredContent`: the item shape's names, and its text only
- *  where the answer does not already carry it (`at`). */
+ *  where the answer does not already carry it (`at`). `memory_id` is the
+ *  exact wire id, as on an item ({@link structuredItem}): the id to rate. */
 function structuredCurrent({ rev, at }: CurrentShown): StructuredCurrent {
   const created = utcInstant(rev.created_at);
   const occurred = utcInstant(rev.occurred_at);
   const author = authorName(rev.provenance);
   return {
-    memory_id: printedId(rev.id),
+    memory_id: rev.id,
     ...(at === undefined ? { content: rev.content } : {}),
     ...(rev.domain === undefined ? {} : { domain: rev.domain }),
     ...(created !== null ? { created_at: created } : {}),

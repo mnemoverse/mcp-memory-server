@@ -29,6 +29,8 @@
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { DOMAIN_ESCAPE_LEGEND } from "../src/names.js";
+import { formatRecentPage, type RecentItem } from "../src/render.js";
 import { httpError, startMemoryServer, type Harness, type StubbedRequest } from "./harness.js";
 
 const RECENT = "POST /memory/recent";
@@ -397,5 +399,67 @@ describe("a sub-request that fails after entries were already accepted", () => {
     expect(res.isError).toBe(true);
     expect(res.text).toContain("Mnemoverse");
     expect(res.text).not.toContain("stopped early");
+  });
+});
+
+describe("an escaped domain or agent name keeps its legend inside the budget", () => {
+  // A page whose only escaped name is a domain or an agent name still ends
+  // with the escape legend, appended after the page was sized, so the size
+  // check reserves it (CodeRabbit, #281: it reserved the legend only for an
+  // escaped concept).
+  //
+  // THE FIXTURE IS A BOUNDARY, as in the early-stop case above. Ten entries
+  // render to 40 characters more than the budget less the legend, and fewer
+  // than the budget less the early-stop note: the one window where only the
+  // legend's reserve decides. A plain name printed at the same length shows
+  // that the window is right: its ten entries fit and ship, with no legend.
+  // The escaped name brings the legend, so the reserve stops the page before
+  // those ten. Without the reserve the ten ship, and the legend takes the page
+  // 40 characters over the budget.
+  const TARGET = BUDGET - DOMAIN_ESCAPE_LEGEND.length + 40;
+  const PLAIN = "opsXu00a0team";
+  const ESCAPED = "ops\u00a0team";
+
+  /** Twenty entries; the first carries the name, and the first ten render to
+   *  TARGET characters with the cursor the feed hands back after them. */
+  function sized(carry: (entry: RecentItem) => RecentItem): Entry[] {
+    const items: RecentItem[] = entries(20, 3_800).map((e) => ({ ...e, domain: "ops" }));
+    items[0] = carry(items[0]);
+    const short = TARGET - formatRecentPage(items.slice(0, 10), "cur_10").length;
+    items[9] = { ...items[9], content: `${items[9].content}${"x".repeat(short)}` };
+    expect(formatRecentPage(items.slice(0, 10), "cur_10").length).toBe(TARGET);
+    return items as Entry[];
+  }
+
+  const inForce =
+    (current: RecentItem["current"]) =>
+    (e: RecentItem): RecentItem => ({ ...e, superseded_by: "atom_new", current });
+
+  it.each<[string, (name: string) => (entry: RecentItem) => RecentItem]>([
+    [
+      "the agent name of a memory in force",
+      (name) =>
+        inForce({ id: "atom_new", content: "in force", domain: "ops", provenance: { agent_name: name } }),
+    ],
+    [
+      "the domain of a memory in force",
+      (name) => inForce({ id: "atom_new", content: "in force", domain: name }),
+    ],
+    ["an entry's agent name", (name) => (e) => ({ ...e, provenance: { agent_name: name } })],
+    ["an entry's domain", (name) => (e) => ({ ...e, domain: name })],
+  ])("%s", async (_label, carrying) => {
+    mcp.on(RECENT, pagingFeed(sized(carrying(PLAIN))));
+    const plain = await mcp.callText("memory_list_recent", { domain: "ops", limit: 10 });
+    expect(plain).toContain("ITEM-9|");
+    expect(plain).not.toContain(DOMAIN_ESCAPE_LEGEND);
+    expect(plain.length).toBe(TARGET);
+
+    mcp.reset().on("GET /memory/rooms", []).on(RECENT, pagingFeed(sized(carrying(ESCAPED))));
+    const escaped = await mcp.callText("memory_list_recent", { domain: "ops", limit: 10 });
+    expect(escaped).toContain('"ops\\u00a0team"');
+    expect(escaped.split(DOMAIN_ESCAPE_LEGEND).length - 1).toBe(1);
+    expect(escaped.length).toBeLessThanOrEqual(BUDGET);
+    expect(escaped).not.toContain("ITEM-9|");
+    expect(escaped).toContain("More older entries exist — pass cursor: cur_5");
   });
 });

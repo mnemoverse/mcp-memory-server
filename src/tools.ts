@@ -711,12 +711,32 @@ function capTail(
   extraLegend = false,
 ): number {
   const legendPending =
-    !roomNote.includes(DOMAIN_ESCAPE_LEGEND) &&
-    (extraLegend ||
-      names.some(
-      (n) => exactLiteral(n, MAX_DOMAIN_TAG_LITERAL)?.escaped === true,
-      ));
+    !roomNote.includes(DOMAIN_ESCAPE_LEGEND) && (extraLegend || tagsNeedLegend(names));
   return roomNote.length + (legendPending ? DOMAIN_ESCAPE_LEGEND.length : 0);
+}
+
+/**
+ * True when one of `names` prints escaped as a result-line tag (`@"domain"`,
+ * `[by "name"]`), judged under the tags' own cap: a page that prints it ends
+ * with the escape legend (withEscapeLegendAt adds it after the cap).
+ */
+function tagsNeedLegend(names: readonly (string | null | undefined)[]): boolean {
+  return names.some((n) => exactLiteral(n, MAX_DOMAIN_TAG_LITERAL)?.escaped === true);
+}
+
+/**
+ * The names a read or feed page can print as tags, each a candidate for the
+ * escape legend: every entry's domain and agent name, and those of the
+ * memories in force (chainLegendNames). One list for the cap reserve, the
+ * feed's page-size check and the legend itself, so the three cannot disagree
+ * about which names a page carries.
+ */
+function tagNames(items: readonly (ReadItem | RecentItem)[]): (string | undefined)[] {
+  return [
+    ...items.map((it) => it?.domain),
+    ...items.map((it) => rawAuthorName(it?.provenance)),
+    ...chainLegendNames(items),
+  ];
 }
 
 /**
@@ -1589,11 +1609,7 @@ export function registerMemoryTools(
       const roomNote = scope ? readScopeNote(scope) : "";
       // A memory in force prints its own domain and author tags, so those
       // names are candidates too.
-      const legendNames = [
-        ...items.map((it) => it?.domain),
-        ...items.map((it) => rawAuthorName(it?.provenance)),
-        ...chainLegendNames(items),
-      ];
+      const legendNames = tagNames(items);
       // Each printed concept is an exact literal, so one with an invisible
       // character brings the legend too (#273). Judged under the concept cap,
       // like the feed's `concept` filter, in a second call: the legend is
@@ -1951,16 +1967,22 @@ export function registerMemoryTools(
         // note's length is reserved up front: it is appended only when a LATER
         // sub-request fails, which cannot be known while this batch is being
         // sized, so every page keeps room for it (CodeRabbit, PR #108).
-        // An escaped concept brings the escape legend with it, appended after
-        // this check, so its length is reserved here too (CodeRabbit, PR #272).
+        // The escape legend is appended after this check too, once, when any
+        // name the page prints escaped needs it: the concept filter or an
+        // entry's concept (CodeRabbit, PR #272), and any domain or agent name,
+        // an entry's own or a memory in force's (CodeRabbit, PR #281). So one
+        // legend is reserved when any of them needs it. The room note and its
+        // own legend stay outside this budget (LIST_PAGE_CHAR_BUDGET).
+        const page = accepted.concat(batch);
+        const legendReserve =
+          conceptLegendReserve > 0 ||
+          conceptsNeedLegend(page) ||
+          tagsNeedLegend(tagNames(page))
+            ? DOMAIN_ESCAPE_LEGEND.length
+            : 0;
         const fits =
-          formatRecentPage(accepted.concat(batch), next, time_basis, concept, include_history)
-            .length <=
-          LIST_PAGE_CHAR_BUDGET -
-            LIST_PAGE_EARLY_STOP_NOTE.length -
-            (conceptLegendReserve > 0 || conceptsNeedLegend(accepted.concat(batch))
-              ? DOMAIN_ESCAPE_LEGEND.length
-              : 0);
+          formatRecentPage(page, next, time_basis, concept, include_history).length <=
+          LIST_PAGE_CHAR_BUDGET - LIST_PAGE_EARLY_STOP_NOTE.length - legendReserve;
 
         if (fits) {
           accepted.push(...batch);
@@ -2150,11 +2172,7 @@ export function registerMemoryTools(
       // note, and the note sits inside the legend call so there is one legend.
       const scope = searched ? undefined : await probeScope(searched);
       const roomNote = scope ? readScopeNote(scope) : "";
-      const legendNames = [
-        ...items.map((it) => it?.domain),
-        ...items.map((it) => rawAuthorName(it?.provenance)),
-        ...chainLegendNames(items),
-      ];
+      const legendNames = tagNames(items);
       // The same view formatRecentPage builds over the same page, so the data
       // carries the memory in force where the text prints it.
       const view = chainView(items);

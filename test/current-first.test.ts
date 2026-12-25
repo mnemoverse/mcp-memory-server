@@ -35,6 +35,7 @@ import { startMemoryServer, type Harness } from "./harness.js";
 const READ = "POST /memory/read";
 const RECENT = "POST /memory/recent";
 const ROOMS = "GET /memory/rooms";
+const FEEDBACK = "POST /memory/feedback";
 
 /** A was superseded by B, B by C; C is in force. */
 const A = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
@@ -239,27 +240,37 @@ describe("a text stands once per answer", () => {
     const items: ReadItem[] = [second, OUTDATED, IN_FORCE];
     const view = chainView(items);
     const text = items.map((it, i) => formatReadItem(it, i, view)).join("\n\n");
-    for (const m of text.matchAll(/shown at entry (\d+)/g)) {
+    const refs = [...text.matchAll(/shown at entry (\d+)/g)];
+    expect(refs.length).toBeGreaterThan(0);
+    for (const m of refs) {
       const at = Number(m[1]);
       const where = text.indexOf(m[0]);
-      expect(text.indexOf(`${at}. `)).toBeLessThan(where);
+      // indexOf answers -1 for an entry that is not on the page, and -1 is
+      // less than any position: the target has to be found first.
+      const target = text.indexOf(`${at}. `);
+      expect(target).toBeGreaterThanOrEqual(0);
+      expect(target).toBeLessThan(where);
     }
     expect(count(text, NEW_TEXT)).toBe(1);
   });
 });
 
 describe("identity is the exact id, and nothing points down", () => {
-  it("two ids that print alike are two memories: the entry is not taken for the current version", () => {
-    // "c\nd" prints as "c d", like the entry's id: still another memory.
+  it("two ids that normalise alike are two memories, and the current version's id is printed and carried exactly", () => {
+    // "c\nd" normalises to "c d", the entry's id: still another memory. The id
+    // of the memory in force is the one memory_feedback is told to rate, so the
+    // text and the data carry it as the service sent it, as an entry's own
+    // `id:` line and memory_id do; normalised, it would name no memory.
     const outdated: ReadItem = { ...OUTDATED, current: { ...CURRENT, id: "c\nd" } };
     const lookalike: ReadItem = { atom_id: "c d", content: "an unrelated memory", domain: "ops" };
     const items = [outdated, lookalike];
     const view = chainView(items);
     const lines = items.map((it, i) => formatReadItem(it, i, view));
-    expect(lines[0]).toContain(`Current version (id: c d) [by "claude-code"]`);
+    expect(lines[0]).toContain(`Current version (id: c\nd) [by "claude-code"]`);
+    expect(lines[0]).toContain(`superseded by ${C}; the current version above is c\nd; this entry`);
     expect(lines[1]).toBe("2. an unrelated memory @\"ops\"\n   id: c d");
     expect(structuredChainItem(items[0], 0, view).current).toMatchObject({
-      memory_id: "c d",
+      memory_id: "c\nd",
       content: NEW_TEXT,
     });
   });
@@ -286,9 +297,13 @@ describe("identity is the exact id, and nothing points down", () => {
     expect(text).toContain(`id: ${A}\n   superseded by ${B}: this entry`);
     expect(text).toContain(`supersedes ${A} (entry 1)`);
     expect(text).toContain(`supersedes ${B} (entry 2)`);
-    for (const m of text.matchAll(/\(entry (\d+)\)/g)) {
+    const refs = [...text.matchAll(/\(entry (\d+)\)/g)];
+    expect(refs.length).toBeGreaterThan(0);
+    for (const m of refs) {
       const at = Number(m[1]);
-      expect(text.indexOf(`${at}. `)).toBeLessThan(text.indexOf(m[0]));
+      const target = text.indexOf(`${at}. `);
+      expect(target).toBeGreaterThanOrEqual(0);
+      expect(target).toBeLessThan(text.indexOf(m[0]));
     }
   });
 });
@@ -387,6 +402,23 @@ describe("memory_read: the answer as a model gets it", () => {
     expect(data.items[2]).toMatchObject({ memory_id: C, content: NEW_TEXT, supersedes: [A] });
     expect(data.items[2]).not.toHaveProperty("superseded_by");
     expect(JSON.stringify(data)).not.toContain("person@example.com");
+  });
+
+  it("the current version's id reaches memory_feedback as the service sent it", async () => {
+    // Characters the display normalisation would drop or change: a zero-width
+    // space and a newline. The structured id and the one on the line are the
+    // service's own, so a rating sent with either names that memory.
+    const odd = "c\u200bd\ne";
+    mcp.on(READ, { items: [{ ...OUTDATED, current: { ...CURRENT, id: odd } }], search_time_ms: 3 });
+    const r = await mcp.call("memory_read", { query: "reindex" });
+    expect(r.text.startsWith(`1. Current version (id: ${odd}) [by "claude-code"]`)).toBe(true);
+    const data = r.structuredContent as { items: Array<{ current?: { memory_id?: string } }> };
+    const id = data.items[0].current?.memory_id;
+    expect(id).toBe(odd);
+    mcp.on(FEEDBACK, { updated_count: 1, avg_valence: 0.5 });
+    const rated = await mcp.call("memory_feedback", { memory_ids: [id], outcome: 1 });
+    expect(rated.isError).toBeFalsy();
+    expect((mcp.requestTo(FEEDBACK).body as { atom_ids?: unknown }).atom_ids).toEqual([odd]);
   });
 
   it("an escaped name of the memory in force brings the legend, once, at the end", async () => {
