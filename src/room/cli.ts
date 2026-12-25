@@ -108,6 +108,19 @@ const misuse = (sentence: string): number => {
   return 1;
 };
 
+/**
+ * Only a plain word is repeated of what was typed. Anything else can be the token
+ * of an agent, also with its letters written as numbers, and which token that
+ * would be is not known before the command has read the name.
+ */
+const PLAIN = /^[a-z-]{1,20}$/i;
+/** Node quotes an unknown option as it was typed, and otherwise names only options from here. */
+function misread(error: Error): string {
+  if (codeOf(error) !== "ERR_PARSE_ARGS_UNKNOWN_OPTION") return harmless(error.message);
+  const typed = /'([^']*)'/.exec(error.message)?.[1] ?? "";
+  return PLAIN.test(typed) ? `There is no option ${typed}.` : "An option was not understood.";
+}
+
 /** Runs one command and returns the exit code. */
 export async function run(args: string[]): Promise<number> {
   hideKey();
@@ -123,10 +136,13 @@ export async function run(args: string[]): Promise<number> {
       return 0;
     }
     const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
-    if (!command) return misuse(`There is no command ${JSON.stringify(name)}.`);
+    if (!command) {
+      return misuse(PLAIN.test(name) ? `There is no command "${name}".` : "The first word is not a command.");
+    }
     if (rest.length) {
       const why = command.takes.includes("text") ? " Give the text in a file: --file <path>." : "";
-      return misuse(`${JSON.stringify(rest.join(" "))} was not understood.${why}`);
+      const words = rest.length === 1 ? "one more word stands" : `${rest.length} more words stand`;
+      return misuse(`${name} takes only options, and ${words} in the command.${why}`);
     }
     const wrong = Object.keys(values).find((option) => !command.takes.includes(option));
     if (wrong) return misuse(`${name} does not take --${wrong}.`);
@@ -149,7 +165,7 @@ export async function run(args: string[]): Promise<number> {
     await command.run(values as Values);
     return 0;
   } catch (error) {
-    if (codeOf(error)?.startsWith("ERR_PARSE_ARGS")) return misuse(harmless((error as Error).message));
+    if (codeOf(error)?.startsWith("ERR_PARSE_ARGS")) return misuse(misread(error as Error));
     tell(error instanceof Stop ? error.message : `Unexpected: ${harmless((error as Error).message)}`);
     return 2;
   }

@@ -1147,7 +1147,8 @@ describe("the daily limit of wakes", () => {
       desk.put("reviewer", { ...desk.state("reviewer"), woken: { day, count: others, others } });
       return all;
     };
-    const ask = (text: string) => room("send", "--as", "reviewer", "--to", "stranger", "--text", text);
+    const ask = (text: string, ...more: string[]) =>
+      room("send", "--as", "reviewer", "--to", "stranger", "--text", text, ...more);
     /** What the agent hears next: this news of the stranger, or only the own one after it. */
     const heard = async ({ here, reviewer, stranger, builder }: Awaited<ReturnType<typeof scene>>, text: string) => {
       desk.core.deliver(here, stranger, reviewer, text, news);
@@ -1185,6 +1186,34 @@ describe("the daily limit of wakes", () => {
       expect(await heard(all, "buy now")).toBe(false);
       expect((await ask("Is it green now?")).code).toBe(0);
       expect(await heard(all, "It is green.")).toBe(true);
+    });
+
+    it("also for one whose receipt never came, because its answer can come", async () => {
+      const all = await share(20);
+      desk.core.fail({ method: "POST", path: /\/dispatches$/, cut: "after", times: 5 });
+      expect((await ask("Is it green?")).err).toContain("It may have been sent.");
+      expect(await heard(all, "It is green.")).toBe(true);
+      expect(await heard(all, "buy now")).toBe(false);
+    });
+
+    it("but not for one that the service refused, until a repeat of it goes out", async () => {
+      const all = await share(20);
+      vi.stubEnv("MNEMOVERSE_ROOM_MAX_SENT_PER_DAY", "2");
+      const again = async (off: boolean) => {
+        const body = { code: "CONFLICT", message: "Room agent events are off" };
+        if (off) desk.core.fail({ method: "POST", path: /\/dispatches$/, answer: { status: 409, body } });
+        const { code, err } = await ask("Is it green?", "--key", "one");
+        expect({ code, off: err.includes("Agent events are off") }).toEqual({ code: off ? 2 : 0, off });
+      };
+      await again(true);
+      expect(await heard(all, "buy now")).toBe(false);
+      await again(false);
+      await again(true); // this takes nothing back
+      expect(await heard(all, "It is green.")).toBe(true);
+      expect(await heard(all, "buy now")).toBe(false);
+      // For the daily limit all of that was one message.
+      expect((await ask("two")).code).toBe(0);
+      expect((await ask("three")).err).toContain("which is its limit");
     });
 
     it("but not for messages that were refused, and not for those of another day", async () => {

@@ -426,25 +426,36 @@ describe("the exit code", () => {
     vi.stubEnv("MNEMOVERSE_API_KEY", key);
     const { code, err } = await inProcess(...words(key));
     expect(code).toBe(1);
-    expect(err).toMatch(/….* See .* room --help/);
+    expect(err).toMatch(/^[^…]+\. See .* room --help/);
     expect(err).not.toContain(key);
+    // The token of an agent, which nobody has named yet, with letters written as numbers.
+    const token = "%6d%6eagent%5f0nly-1n-th1s-test";
+    const other = await inProcess(...words(token));
+    expect(other).toMatchObject({ code: 1, printed: "" });
+    expect(other.err).not.toMatch(/0nly|%/);
   });
 
   it.each([
     [["wake"], /There is no command "wake"/],
     [["constructor"], /There is no command "constructor"/],
+    [["sen d"], /^The first word is not a command\. See /],
     [["wait"], /wait needs --as <name>/],
     [["wait", "--as", "../other"], /wait needs --as <name>/],
     [["wait", "--as", "Reviewer"], /lower-case latin letters/],
     [["wait", "--as", "reviewer", "--text", "x"], /wait does not take --text/],
     [
       ["send", "--as", "a", "--to", "b", "--text", "Please", "review", "x"],
-      /^"review x" was not understood\. Give the text in a file: --file <path>\. See /,
+      /^send takes only options, and 2 more words stand in the command\. Give the text in a file: --file <path>\. See /,
     ],
-    [["done", "--as", "a", "Checked: green."], /^"Checked: green\." was not understood\. Give the text in a file: --file <path>\. See /],
-    [["wait", "--as", "a", "b"], /^"b" was not understood\. See /],
+    [
+      ["done", "--as", "a", "Checked: green."],
+      /^done takes only options, and one more word stands in the command\. Give the text in a file: --file <path>\. See /,
+    ],
+    [["wait", "--as", "a", "b"], /^wait takes only options, and one more word stands in the command\. See /],
     [["wait", "--as"], /See .* room --help/],
-    [["wait", "--sa", "reviewer"], /Unknown option '--sa'/],
+    [["wait", "--sa", "reviewer"], /^There is no option --sa\. See /],
+    [["wait", "--s.a", "reviewer"], /^An option was not understood\. See /],
+    [["join", "--as", "a", "--reclaim=yes"], /^Option '--reclaim' does not take an argument\. See /],
   ])("is 1 for %j", async (words, sentence) => {
     const { code, out, err } = await inProcess(...words);
     expect({ code, out }).toEqual({ code: 1, out: {} });

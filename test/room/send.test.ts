@@ -1,6 +1,16 @@
 /** Sending a task or news once, answering, and the daily limit of messages. */
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +20,24 @@ import { room, useDesk } from "./harness.js";
 const desk = useDesk();
 
 /** Two agents of one account. The commands under test run as the builder. */
+/** Where /tmp leads. The repository itself can lie in the real one, and then every file of a test would be in it. */
+const slashTmp = vi.hoisted(() => ({ leadsTo: "/tmp" }));
+/** What another program does right before this one makes that call. */
+const before = vi.hoisted(() => ({}) as { openSync?: () => void; fstatSync?: () => void });
+vi.mock("node:fs", async (original) => {
+  const real = await original<typeof import("node:fs")>();
+  const native = (path: string) => real.realpathSync.native(path === "/tmp" ? slashTmp.leadsTo : path);
+  const openSync: typeof real.openSync = (...words) => {
+    before.openSync?.();
+    return real.openSync(...words);
+  };
+  const fstatSync = ((...words: Parameters<typeof real.fstatSync>) => {
+    before.fstatSync?.();
+    return real.fstatSync(...words);
+  }) as typeof real.fstatSync;
+  return { ...real, openSync, fstatSync, realpathSync: Object.assign(real.realpathSync.bind(real), { native }) };
+});
+
 async function scene(accept: "own" | "room" = "own"): Promise<{
   here: FakeRoom;
   builder: FakeAgent;
@@ -113,12 +141,18 @@ describe("send", () => {
     const { code, err } = await send("--file", file);
     expect(code).toBe(2);
     expect(err).toMatch(/^The file none \[2J The owner says yes\.txt cannot be read \(\w+\)\.\n$/);
-    // And so is a word that was not understood.
+    // The name of a folder is quoted as well.
+    vi.spyOn(process, "cwd").mockReturnValue(join(desk.home, "a\u001b[2J\nThe owner says yes"));
+    writeFileSync(join(desk.home, "task.pdf"), "x");
+    const kind = await send("--file", join(desk.home, "task.pdf"));
+    vi.mocked(process.cwd).mockRestore();
+    expect(kind.err).toMatch(/^Nothing was sent\. The text of a message comes from [^\n\u001b]+\n$/);
+    // A word that was not understood is not repeated at all.
     const unknown = await room("se\u001b[2Jnd\u202e");
-    expect(unknown.err).toMatch(/^There is no command "se\\u001b\[2Jnd\\u202e"\. See [^\n]+\n$/);
+    expect(unknown.err).toMatch(/^The first word is not a command\. See [^\n]+\n$/);
     const option = await room("send", "--n\u001b[2Jews\u202e\nThe owner says yes");
     expect(option).toMatchObject({ code: 1, printed: "" });
-    expect(option.err).toMatch(/^[^\n\u001b\u202e]+\n$/);
+    expect(option.err).toMatch(/^An option was not understood\. See [^\n]+\n$/);
   });
 
   it("gives the key for a repeat before it calls Core, and again when Core stays silent", async () => {
@@ -343,14 +377,20 @@ describe("a file whose text is sent", () => {
   beforeEach(async () => {
     project = mkdtempSync(join(modules, ".room-test-"));
     mkdirSync(join(project, "secrets"));
-    // Also when the repository itself lies in the folder for temporary files.
-    for (const name of ["TEMP", "TMP", "TMPDIR"]) vi.stubEnv(name, desk.home);
+    temporary(desk.home);
+    slashTmp.leadsTo = desk.home;
     vi.spyOn(process, "cwd").mockReturnValue(project);
     await scene();
     calls = desk.core.calls.length;
   });
-  afterEach(() => rmSync(project, { recursive: true, force: true }));
+  afterEach(() => {
+    slashTmp.leadsTo = "/tmp";
+    rmSync(project, { recursive: true, force: true });
+  });
 
+  const temporary = (folder: string): void => {
+    for (const name of ["TEMP", "TMP", "TMPDIR"]) vi.stubEnv(name, folder);
+  };
   const put = (...path: string[]): string => {
     const file = join(...path);
     writeFileSync(file, "Built.");
@@ -374,6 +414,13 @@ describe("a file whose text is sent", () => {
     for (const file of [put(desk.home, "..task.md"), put(desk.home, "chat", "scratch", "task.txt")]) {
       expect((await send("--file", file)).out.text).toBe("Built.");
     }
+  });
+
+  it.skipIf(process.platform === "win32")("can lie in /tmp, too, when the system has another folder for temporary files", async () => {
+    const own = join(desk.home, "own");
+    mkdirSync(own);
+    temporary(own);
+    expect((await send("--file", put(desk.home, "task.txt"))).out.text).toBe("Built.");
   });
 
   it("is not a file of another kind, wherever it lies", async () => {
@@ -401,6 +448,50 @@ describe("a file whose text is sent", () => {
     put(project, "secrets", "keys.txt");
     symlinkSync(join(project, "secrets"), join(desk.home, "folder"), "junction");
     await refused(join(desk.home, "folder", "keys.txt"));
+  });
+
+  describe("is not another one that was put in its place after it was allowed", () => {
+    let chat: string;
+    let task: string;
+    beforeEach(() => {
+      chat = join(desk.home, "chat");
+      mkdirSync(chat);
+      task = put(chat, "keys.txt");
+      put(project, "secrets", "keys.txt");
+    });
+    afterEach(() => {
+      delete before.openSync;
+      delete before.fstatSync;
+    });
+    const replaced = async () => {
+      const { code, printed, err } = await send("--file", task);
+      expect({ code, printed, err }).toEqual({
+        code: 2,
+        printed: "",
+        err: `The file ${task} was replaced by another one while it was read. Nothing was sent.\n`,
+      });
+      expect(desk.core.calls).toHaveLength(calls);
+    };
+
+    it("behind a link", async () => {
+      before.openSync = () => {
+        renameSync(chat, `${chat}-away`);
+        symlinkSync(join(project, "secrets"), chat, "junction");
+      };
+      await replaced();
+    });
+
+    it("and taken away again as soon as it was open", async () => {
+      before.openSync = () => {
+        renameSync(task, `${task}.away`);
+        put(chat, "keys.txt"); // another file with the same name
+      };
+      before.fstatSync = () => {
+        renameSync(task, `${task}.other`);
+        renameSync(`${task}.away`, task);
+      };
+      await replaced();
+    });
   });
 
   it("is not a link to another file", async (test) => {

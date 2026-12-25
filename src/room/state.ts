@@ -91,7 +91,8 @@ export const makeFolder = (): void =>
 export const file = (handle: string): string => join(folder(), `${handle}.json`);
 /**
  * Holds the keys of the messages that an agent sent on the present day (UTC), one in a line:
- * each when it is tried, and once more behind an = when it went out.
+ * each when it is tried, behind an = right before it goes out, and behind a ! when the service
+ * refused it then.
  */
 export const sentFile = (handle: string): string => join(folder(), `${handle}.${today()}.sent`);
 
@@ -136,19 +137,27 @@ export const wokenToday = ({ woken }: State): { count: number; others: number } 
     : { count: 0, others: 0 };
 function sentLines(handle: string): string[] {
   const list = sentFile(handle);
-  if (!existsSync(list)) return [];
-  return [...new Set(patiently(() => readFileSync(list, "utf8")).split("\n").filter(Boolean))];
+  return existsSync(list) ? patiently(() => readFileSync(list, "utf8")).split("\n").filter(Boolean) : [];
 }
 /** The keys of the messages of the present day, also of those that failed or that the limit refused. */
-export const triedToday = (handle: string): string[] =>
-  sentLines(handle).filter((line) => !line.startsWith("="));
+export const triedToday = (handle: string): string[] => [
+  ...new Set(sentLines(handle).filter((line) => !/^[=!]/.test(line))),
+];
+/** The keys of those that went out. One whose receipt was lost, or is still on its way, counts too. */
+export function wentOut(handle: string): Set<string> {
+  const out = new Set<string>();
+  for (const line of sentLines(handle)) {
+    if (line.startsWith("=")) out.add(line.slice(1));
+    if (line.startsWith("!")) out.delete(line.slice(1));
+  }
+  return out;
+}
 /**
  * How many wakes of a day news from other accounts may use up: a fifth of them,
  * and one for each message that went out, because an answer is such news.
  */
 export const shareOfOthers = (handle: string): number =>
-  Math.max(1, Math.floor(wakesADay() / 5)) +
-  sentLines(handle).filter((line) => line.startsWith("=")).length;
+  Math.max(1, Math.floor(wakesADay() / 5)) + wentOut(handle).size;
 
 // ---- the file ----
 

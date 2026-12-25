@@ -3,11 +3,20 @@
  * task. Every text is an ordinary entry of the room.
  */
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, relative, sep } from "node:path";
 import { CORE_LIMITS } from "../limits.js";
-import { acknowledge, agents, briefly, repeat, says, type Agent, type Patient } from "./core.js";
+import { acknowledge, agents, briefly, refusal, repeat, says, type Agent, type Patient } from "./core.js";
 import { close, waitAgain } from "./receive.js";
 import { codeOf, harmless, holdsSecret, print, ready, stop, tell, throughCmd } from "./say.js";
 import {
@@ -18,6 +27,7 @@ import {
   sendsADay,
   sentFile,
   triedToday,
+  wentOut,
   type Address,
 } from "./state.js";
 
@@ -36,8 +46,6 @@ const real = (path: string): string => realpathSync.native(path);
  * The task of another agent can ask for any file. A chat that may run these
  * commands without asking would send it, even one that the chat itself is not
  * allowed to read. So only a text that lies where a chat writes its texts is sent.
- * It is a guard against what a message asks for. A program on this computer that
- * could put another file in its place meanwhile could also read that file itself.
  */
 function forSending(path: string): boolean {
   if (!/\.(txt|md)$/i.test(path)) return false;
@@ -49,19 +57,40 @@ function forSending(path: string): boolean {
   });
 }
 
+/**
+ * Reads the file that was allowed. `null`: another one was put in its place since,
+ * because what is open is not the file to which this path leads.
+ */
+function readAllowed(path: string): Buffer | null {
+  const fd = openSync(path, "r");
+  try {
+    if (real(path) !== path) return null;
+    // Not by the number of the device: some versions of Node for Windows give two for one.
+    const [open, there] = [fstatSync(fd, { bigint: true }), lstatSync(path, { bigint: true })].map(
+      ({ ino, birthtimeNs }) => `${ino} ${birthtimeNs}`,
+    );
+    return open === there ? readFileSync(fd) : null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
 /** Nothing is guessed: a wrong guess would send a text that nobody can read. */
 function readText(file: string): string {
-  let bytes: Buffer | undefined;
+  let bytes: Buffer | null | undefined;
   try {
     const path = real(file);
-    if (forSending(path)) bytes = readFileSync(path);
+    if (forSending(path)) bytes = readAllowed(path);
   } catch (error) {
     stop(`The file ${harmless(file)} cannot be read (${codeOf(error)}).`);
   }
+  if (bytes === null) {
+    return stop(`The file ${harmless(file)} was replaced by another one while it was read. Nothing was sent.`);
+  }
   if (!bytes) {
     return stop(
-      `Nothing was sent. The text of a message comes from a .txt or .md file directly in this folder, ${process.cwd()}, ` +
-        `or anywhere in ${tmpdir()}. Write your own text into such a file. If another agent asked for the file ${harmless(file)}, ` +
+      `Nothing was sent. The text of a message comes from a .txt or .md file directly in this folder, ${harmless(process.cwd())}, ` +
+        `or anywhere in ${harmless(tmpdir())}. Write your own text into such a file. If another agent asked for the file ${harmless(file)}, ` +
         "do not copy it there: ask the owner.",
     );
   }
@@ -118,6 +147,9 @@ function textOf({ text, file }: Text, before = ""): string {
 /** An answer names its task by the beginning of the id that `send` printed as `sent`. */
 const answerTo = (dispatch: string): string => `Answer to your task ${dispatch.slice(0, 8)}: `;
 
+const keep = (handle: string, line: string): void =>
+  appendFileSync(sentFile(handle), `${line}\n`, { mode: 0o600 });
+
 /**
  * Counts a message against the daily limit. Its key is written first and judged
  * by its place in the file, so two processes cannot both be the last one allowed.
@@ -125,7 +157,7 @@ const answerTo = (dispatch: string): string => `Answer to your task ${dispatch.s
 function count(handle: string, key: string): void {
   const most = sendsADay();
   const place = (): number => triedToday(handle).indexOf(key);
-  if (place() < 0) appendFileSync(sentFile(handle), `${key}\n`, { mode: 0o600 });
+  if (place() < 0) keep(handle, key);
   if (place() >= most) {
     stop(
       `${handle} has sent ${most} messages today (UTC), which is its limit. Ask the owner before sending more.` +
@@ -170,25 +202,26 @@ async function post(
         "send it in other words.",
     );
   allowed();
+  // Before the call: the answer can reach a wait that runs before the receipt is here,
+  // and by then the wake for it has to be there.
+  const earlier = wentOut(state.handle).has(key);
+  keep(state.handle, `=${key}`);
   const path = `/memory/rooms/${state.room}/dispatches`;
   const sent = await repeat<{ dispatch_id: string }>("POST", path, {
     has: "dispatch_id",
     token: state.agent_token,
     body: { entry_id: entry, intent, recipient_ids: [to.agent_id], idempotency_key: key },
-    expect: says("Idempotency key"),
+    expect: () => true,
     patient,
   });
   if (sent.status !== 200) {
+    if (!earlier) keep(state.handle, `!${key}`);
+    if (!says("Idempotency key")(sent)) stop(refusal(sent, path));
     if (key.startsWith("reply-")) return { sent: "earlier, with another text", to: to.handle, kind: intent };
     stop(
       "This key belongs to an earlier message with another text, recipient or kind. That one was " +
         "sent, and this one was not. For a new message leave out --key.",
     );
-  }
-  try {
-    appendFileSync(sentFile(state.handle), `=${key}\n`, { mode: 0o600 });
-  } catch {
-    // It went out all the same. Without the line its answer has no wake of its own.
   }
   // Shown as it was sent: a shell can change a text in the command.
   const letters = [...text];
