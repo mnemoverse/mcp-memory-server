@@ -180,7 +180,7 @@ describe("memory_write into a room, against the old service and the new", () => 
     );
     const r = await mcp.call("memory_write", { content: "x", domain: ROOM, supersedes: [A] });
     expect(r.text).toContain(`It is already marked: ${C} superseded it.`);
-    expect(r.text).toContain("memory_history shows every revision and which one is current");
+    expect(r.text).toContain("memory_history shows its revisions and which one is current");
     expect(r.text).toContain("To undo a mark made by mistake");
   });
 });

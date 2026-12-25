@@ -1487,7 +1487,7 @@ function explainSupersedeFailure(f: ApiFailure, env: ErrorEnvelope): string | un
     const by =
       env.supersededBy === undefined
         ? ""
-        : ` It is already marked: ${env.supersededBy} superseded it. Read that memory first (memory_history shows every revision and which one is current); if it is also outdated, write the correction with supersedes set to the current version. To undo a mark made by mistake, write the text that should stand the same way, with the reason in the text.`;
+        : ` It is already marked: ${env.supersededBy} superseded it. Read that memory first (memory_history shows its revisions and which one is current); if it is also outdated, write the correction with supersedes set to the current version. To undo a mark made by mistake, write the text that should stand the same way, with the reason in the text.`;
     return (
       `Mnemoverse: nothing was stored and no memory was marked as outdated (409). ` +
       `Memory ${target} could not be marked.${why}${by} Retrying the same request ` +

@@ -352,7 +352,7 @@ describe("memory_write: core's refusals of a supersede write, in core's own shap
     expect(r.text).toContain(ID_A);
     expect(r.text).toContain("already_superseded");
     expect(r.text).toContain(
-      `It is already marked: ${ID_B} superseded it. Read that memory first (memory_history shows every revision and which one is current); if it is also outdated, write the correction with supersedes set to the current version.`,
+      `It is already marked: ${ID_B} superseded it. Read that memory first (memory_history shows its revisions and which one is current); if it is also outdated, write the correction with supersedes set to the current version.`,
     );
     expect(r.text).toContain(
       "To undo a mark made by mistake, write the text that should stand the same way, with the reason in the text.",

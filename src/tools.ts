@@ -1222,7 +1222,7 @@ export function registerMemoryTools(
     "memory_read",
     {
       description:
-        "Search long-term memory for user preferences, past decisions, project setup, people, or earlier context. The memory persists across sessions and across every AI tool the user has connected. It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. Returns matches ranked by relevance (or newest-first with order_by: 'recency'); each result carries an id; after the answer, memory_feedback takes these ids to record which memories helped. A correction is a fresh memory_write. Without supersedes it is stored alongside the earlier memory, which stays as it was; with supersedes, the earlier memory is marked as outdated and stays readable: it is hidden from reads only when the account hides superseded memories, never in a shared room, and include_history returns it; memory_history lists every revision of one memory. No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API or with help from support.",
+        "Search long-term memory for user preferences, past decisions, project setup, people, or earlier context. The memory persists across sessions and across every AI tool the user has connected. It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. Returns matches ranked by relevance (or newest-first with order_by: 'recency'); each result carries an id; after the answer, memory_feedback takes these ids to record which memories helped. A correction is a fresh memory_write. Without supersedes it is stored alongside the earlier memory, which stays as it was; with supersedes, the earlier memory is marked as outdated and stays readable: it is hidden from reads only when the account hides superseded memories, never in a shared room, and include_history returns it; memory_history shows the revisions of one memory. No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API or with help from support.",
       inputSchema: {
         query: z
           .string()
@@ -3961,7 +3961,7 @@ export function registerMemoryTools(
     "memory_history",
     {
       description:
-        "List every revision of one memory, oldest to newest: what it said before each correction, when each was saved, which agent wrote it when the service records that, and which one is current. Use it when the user asks what a memory said before or when it changed. Takes the memory_id of any of its revisions, as memory_read or memory_list_recent shows it; for a memory in a shared room, also pass the room's address as domain. A superseded memory is kept and stays readable, marked as outdated. Read-only.",
+        "Read the saved revisions of one memory, oldest to newest: what each said, when it was saved, which agent wrote it when the service records that, which memories it superseded, and which one is current. Use it when the user asks what a memory said before or when it changed. Takes the memory_id of any of its revisions, as memory_read or memory_list_recent shows it; for a memory in a shared room, also pass the room's address as domain. The history can be incomplete: `dangling` lists revisions that are no longer available, `truncated` is true when the service stopped before the whole history was read, and then none may be marked current. In a long history the text leaves out the wording of the oldest revisions. A superseded memory is kept and stays readable, marked as outdated. Read-only.",
       inputSchema: {
         memory_id: z
           .string()
@@ -4018,7 +4018,7 @@ export function registerMemoryTools(
             }),
           )
           .describe(
-            "The revisions, oldest to newest. None is current when the one that superseded the last is no longer available, or was not reached.",
+            "The revisions, oldest to newest. They are all versions of one memory, even when their texts differ. None is current when the one that superseded the last is no longer available, or was not reached.",
           ),
         dangling: z
           .array(z.string())
