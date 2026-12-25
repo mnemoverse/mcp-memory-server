@@ -438,7 +438,7 @@ Restart the client after editing its config, then run the two-session check from
 |------|-------------|
 | `memory_write` | Store a memory — insight, preference, lesson learned; optional `occurred_at` for when it happened |
 | `memory_read` | Search memories by natural language query (optional recency ordering, time bounds, author exclusion, one `concept`) |
-| `memory_history` | List every revision of one memory, oldest to newest, with the current one marked |
+| `memory_history` | Read the revisions of one memory, oldest to newest, with the current one marked when it is among them |
 | `memory_list_recent` | List newest memories first — no query; `since`/`until` bounds (inclusive) on the event time or, with `time_basis: "added"`, the time saved, optionally only one `concept` + cursor paging |
 | `memory_feedback` | Rate a recalled memory as helpful or misleading, which re-ranks what comes back next |
 | `memory_stats` | Check how many memories stored, which domains exist |

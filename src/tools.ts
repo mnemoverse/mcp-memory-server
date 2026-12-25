@@ -1218,7 +1218,7 @@ export function registerMemoryTools(
     "memory_read",
     {
       description:
-        "Search long-term memory for user preferences, past decisions, project setup, people, or earlier context. The memory persists across sessions and across every AI tool the user has connected. It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. Returns matches ranked by relevance (or newest-first with order_by: 'recency'); each result carries an id; after the answer, memory_feedback takes these ids to record which memories helped. A correction is a fresh memory_write. Without supersedes it is stored alongside the earlier memory, which stays as it was; with supersedes, the earlier memory is marked replaced, is hidden from reads when the account hides replaced memories, and include_history returns it; memory_history lists every revision of one memory. No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API or with help from support.",
+        "Search long-term memory for user preferences, past decisions, project setup, people, or earlier context. The memory persists across sessions and across every AI tool the user has connected. It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. Returns matches ranked by relevance (or newest-first with order_by: 'recency'); each result carries an id; after the answer, memory_feedback takes these ids to record which memories helped. A correction is a fresh memory_write. Without supersedes it is stored alongside the earlier memory, which stays as it was; with supersedes, the earlier memory is marked replaced, is hidden from reads when the account hides replaced memories, and include_history returns it; memory_history shows the revisions of one memory. No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API or with help from support.",
       inputSchema: {
         query: z
           .string()
@@ -1766,7 +1766,7 @@ export function registerMemoryTools(
               " still lists them while the account does not hide superseded" +
               " memories. They keep their place in the feed's order and count" +
               " toward limit. A cursor does not carry it: send it with each" +
-              " page's cursor. For every revision of one memory use memory_history.",
+              " page's cursor. For the revisions of one memory use memory_history.",
           ),
       },
       // Item shape is CHAIN_ITEM_OUTPUT, shared with memory_read's
@@ -3985,7 +3985,7 @@ export function registerMemoryTools(
     "memory_history",
     {
       description:
-        "List every revision of one memory, oldest to newest: what it said before each replacement, when each was saved, and which one is current. Use it when the user asks what a memory said before or when it changed. Takes the memory_id of any of its revisions, as memory_read or memory_list_recent shows it. A replaced memory is kept, not deleted, even when reads hide it. Covers your own memories only: an entry in a shared room cannot be replaced, so it has no history. Read-only.",
+        "Read the saved revisions of one memory, oldest to newest: what each said, when it was saved, which memories it replaced, and which one is current. Use it when the user asks what a memory said before or when it changed. Takes the memory_id of any of its revisions, as memory_read or memory_list_recent shows it. The history can be incomplete: `dangling` lists revisions that are no longer available, `truncated` is true when the service stopped before the whole history was read, and then none may be marked current. In a long history the text leaves out the wording of the oldest revisions. Covers your own memories only, not entries in shared rooms. Read-only.",
       inputSchema: {
         memory_id: z
           .string()
@@ -4021,7 +4021,7 @@ export function registerMemoryTools(
             }),
           )
           .describe(
-            "The revisions, oldest to newest. None is current when the one that replaced the last is no longer available, or was not reached.",
+            "The revisions, oldest to newest. They are all versions of one memory, even when their texts differ. None is current when the one that replaced the last is no longer available, or was not reached.",
           ),
         dangling: z
           .array(z.string())
