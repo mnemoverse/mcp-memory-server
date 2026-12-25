@@ -244,6 +244,7 @@ async function statusOf(
   event: string,
   patient: Patient,
 ): Promise<StartStatus | null> {
+  allowed(); // One call can take half a minute, so a STOP is looked for between any two of them.
   const r = await repeat<StartStatus>("GET", `${mine(state)}/inbox/${event}/start`, {
     has: "acknowledged",
     token: state.agent_token,
@@ -270,6 +271,7 @@ async function letterOf(
   { event, own }: { event: string; own?: boolean },
   patient: Patient,
 ): Promise<Letter | null> {
+  allowed();
   const r = await repeat<Entry>("GET", entryOf(state, event), {
     has: "content",
     token: state.agent_token,
@@ -278,6 +280,7 @@ async function letterOf(
   });
   if (r.status !== 200) return null;
   const { content: text, sender_agent_id: sender } = r.data;
+  allowed();
   const known = (await agents(state, patient)).find(({ agent_id }) => agent_id === sender);
   return { from: known?.handle, sender: sender ?? undefined, own: own ?? known?.own, text };
 }
@@ -336,8 +339,12 @@ export async function wait(as: string): Promise<void> {
         }
         // A task that was started before the name was moved had been let in, whoever sent it.
         const letIn = own === true || (started && isLeftOver(state, event));
+        // News that had its wake, and then the process died before it could be sure of it.
+        const again = state.printing === event;
         const unwanted =
-          kind === "request" ? !letIn : own !== true && wokenToday(state).others >= shareOfOthers(as);
+          kind === "request"
+            ? !letIn
+            : own !== true && !again && wokenToday(state).others >= shareOfOthers(as);
         if (strict && unwanted) {
           count(state, data);
           if (++unwoken > SETTLED_IN_A_ROW) {
@@ -370,14 +377,12 @@ export async function wait(as: string): Promise<void> {
           save(state);
           return print(await settle(state, patient, letter));
         }
-        const again =
-          state.printing === event &&
-          "This news may have been printed before. If it was read, it needs nothing more.";
         state.printing = event;
         save(state); // before it is printed: a wake that cannot be counted must not happen
         // A process that dies between these two lines leaves news that is told and counted
         // again, with that note. In the other order it could be lost, and nobody would know.
-        print(message(state, { event, kind, sent, again }, letter, missed(state)));
+        const note = "This news may have been printed before. If it was read, it needs nothing more.";
+        print(message(state, { event, kind, sent, again: again && note }, letter, missed(state)));
         delete state.printing;
         state.news = { event, sent, own, from: letter.from };
         state.told = { event, cursor }; // whatever happens to the next call, it is not told twice
@@ -412,6 +417,7 @@ async function became(
 /** Closes a message that needs no start: news that was told, or one that woke nobody. */
 async function settleTold(state: Address, patient: Patient): Promise<void> {
   if (!state.told) return;
+  allowed();
   await acknowledge(state, state.told.event, patient);
   close(state, "told");
 }
@@ -489,6 +495,7 @@ async function settle(state: Address, patient: Patient, letter?: Letter): Promis
       if (!/Delivery cannot be started|Inactive sender/.test(said(start))) {
         stop(`${refusal(start, at)}\nThe task ${event} stays open: ${ready("check", "--as", state.handle)}`);
       }
+      allowed();
       await acknowledge(state, event, patient); // otherwise it would stand in front of the inbox for ever
       return closed(`Nobody ran it. The Mnemoverse service refused to start it: ${start.status} ${said(start)}`);
     }

@@ -2,12 +2,13 @@
 import { existsSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { clock } from "../../src/room/clock.js";
 import type { FakeAgent, FakeRoom } from "./fake-core.js";
 import { room, useDesk } from "./harness.js";
 
 /** Files that another program has open for a moment, and how many times Windows still refuses to read them. */
 const held = vi.hoisted(() => new Map<string, number>());
+/** What happens right before this process makes that file. */
+const before = vi.hoisted(() => new Map<string, () => void>());
 vi.mock("node:fs", async (original) => {
   const real = await original<typeof import("node:fs")>();
   const readFileSync = (...words: Parameters<typeof real.readFileSync>) => {
@@ -16,7 +17,11 @@ vi.mock("node:fs", async (original) => {
     held.set(String(words[0]), times - 1);
     throw Object.assign(new Error("EBUSY: resource busy or locked"), { code: "EBUSY" });
   };
-  return { ...real, readFileSync };
+  const openSync = (...words: Parameters<typeof real.openSync>) => {
+    before.get(String(words[0]))?.();
+    return real.openSync(...words);
+  };
+  return { ...real, readFileSync, openSync };
 });
 
 const desk = useDesk();
@@ -224,7 +229,7 @@ describe("the lock of an agent", () => {
     const { here, reviewer, builder } = old();
     const before = readFileSync(file(), "utf8");
     desk.core.idle = () => {
-      // The other one was held up between its look at the stale lock and the removal of it.
+      // A person deleted the lock, and another command was started.
       writeFileSync(lock(), alive);
       desk.core.deliver(here, builder, reviewer, "Please review branch x.");
     };
@@ -241,7 +246,7 @@ describe("the lock of an agent", () => {
   it("that is gone stops the command before it writes, prints or starts anything", async () => {
     const { here, reviewer, builder } = old();
     const before = readFileSync(file(), "utf8");
-    // Another command took it for stale, did its work and ended. Or a person deleted it.
+    // A person deleted it. Another command may have been started since, and ended.
     desk.core.idle = () => {
       rmSync(lock());
       desk.core.deliver(here, builder, reviewer, "Please review branch x.");
@@ -259,17 +264,65 @@ describe("the lock of an agent", () => {
     expect((await room("wait", "--as", "reviewer")).out.text).toBe("Please review branch x.");
   });
 
-  it.each([
-    ["of a process that is gone", () => writeFileSync(lock(), dead)],
-    ["without a number", () => empty(11)],
-  ])("belongs to one of two processes that found the same stale lock %s", async (_, stale) => {
-    old();
-    stale();
-    // The other one removes the lock that it still takes for stale, and makes its own.
-    vi.spyOn(clock, "nap").mockImplementation(() => writeFileSync(lock(), alive));
-    const second = await room("check", "--as", "reviewer");
-    expect(second.code).toBe(2);
-    expect(second.err).toContain("reviewer is being started by another process");
-    expect(readFileSync(lock(), "utf8")).toBe(alive); // and it stays theirs
+  describe("that a process left behind", () => {
+    const STALE = [
+      ["with its number", dead, () => writeFileSync(lock(), dead)],
+      ["without a number", "0", () => empty(11)],
+    ] as const;
+    const locks = () => readdirSync(desk.agents).filter((name) => name.includes(".lock")).sort();
+
+    it.each(STALE)("%s is not removed any more once another one has taken it over", async (_, name, stale) => {
+      old();
+      stale();
+      // This process was held up between its look at the stale lock and the removal.
+      before.set(`${lock()}.${name}`, () => writeFileSync(lock(), alive));
+      const second = await room("check", "--as", "reviewer");
+      before.clear();
+      expect(second.code).toBe(2);
+      expect(second.err).toContain(`reviewer is in use by process ${alive}`);
+      expect(readFileSync(lock(), "utf8")).toBe(alive); // it stays theirs
+      expect(locks()).toEqual(["reviewer.json.lock"]);
+    });
+
+    it("without a number is not removed when a new one without a number is there meanwhile", async () => {
+      old();
+      empty(11);
+      before.set(`${lock()}.0`, () => empty(0)); // the other one is just writing its number
+      const second = await room("check", "--as", "reviewer");
+      before.clear();
+      expect(second).toMatchObject({ code: 2, err: expect.stringContaining("is being started by another process") });
+      expect(locks()).toEqual(["reviewer.json.lock"]);
+    });
+
+    it.each(STALE)("%s is removed by one process at a time", async (_, name, stale) => {
+      old();
+      stale();
+      writeFileSync(`${lock()}.${name}`, alive); // another one is at it
+      const second = await room("check", "--as", "reviewer");
+      expect(second).toMatchObject({
+        code: 2,
+        err: "reviewer is being started by another process. Try again in 10 seconds.\n",
+      });
+      expect(locks()).toEqual(["reviewer.json.lock", `reviewer.json.lock.${name}`]);
+    });
+
+    it.each(STALE)("%s is removed, too, when a process died while it removed it", async (_, name, stale) => {
+      old();
+      stale();
+      writeFileSync(`${lock()}.${name}`, "2147483641"); // and no system gives this number either
+      expect((await room("check", "--as", "reviewer")).code).toBe(0);
+      expect(locks()).toEqual([]);
+    });
+
+    it("with something else in it than a number makes no file elsewhere", async () => {
+      old();
+      writeFileSync(lock(), "../../elsewhere");
+      const named = vi.fn();
+      before.set(`${lock()}.0`, named);
+      expect((await room("check", "--as", "reviewer")).code).toBe(0);
+      before.clear();
+      expect(named).toHaveBeenCalledOnce();
+      expect(locks()).toEqual([]);
+    });
   });
 });

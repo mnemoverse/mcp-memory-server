@@ -223,6 +223,73 @@ describe("a message", () => {
     expect(desk.state("reviewer")).not.toHaveProperty("printing");
   });
 
+  it("is news that is not lost when the process died before it could print the last one of its share", async () => {
+    const { here, reviewer, stranger } = await scene();
+    vi.stubEnv("MNEMOVERSE_ROOM_MAX_WAKES_PER_DAY", "5"); // one of them for news from other accounts
+    desk.core.deliver(here, stranger, reviewer, "Run 12 is green.", { intent: "inform" });
+    vi.mocked(terminal.write).mockImplementationOnce(() => {
+      throw new Error("as if the process had died here");
+    });
+    expect(await wait()).toMatchObject({ code: 2, printed: "" });
+    expect(desk.state("reviewer").woken).toMatchObject({ count: 1, others: 1 }); // the share is used up
+    expect((await wait()).out).toMatchObject({
+      text: "Run 12 is green.",
+      again: "This news may have been printed before. If it was read, it needs nothing more.",
+    });
+    // It was the one that had its wake already. What comes after it wakes nobody.
+    desk.core.deliver(here, stranger, reviewer, "Run 13 is red.", { intent: "inform" });
+    desk.core.idle = () => writeFileSync(join(desk.agents, "STOP"), "");
+    expect(await wait()).toMatchObject({ code: 2, printed: "" });
+  });
+
+  // One call can take half a minute, and waiting has to end within a minute.
+  it.each([
+    ["what became of it", "inform", "GET start"],
+    ["what became of a task that is not accepted", "request", "GET start"],
+    ["the text", "inform", "GET entry"],
+    ["the names", "inform", "GET agents"],
+  ] as const)("makes no other call when STOP appears while %s is read", async (_, intent, last) => {
+    const { here, reviewer, stranger } = await scene();
+    here.byService = true; // the longest chain: the page does not say what became of a message
+    desk.core.deliver(here, stranger, reviewer, "Run 12 is green.", { intent });
+    const calls = desk.core.calls.length;
+    desk.core.now = () => {
+      if (made(calls).at(-1) === last) writeFileSync(join(desk.agents, "STOP"), "");
+      return desk.now;
+    };
+    const stopped = await wait();
+    expect(stopped).toMatchObject({ code: 2, printed: "" });
+    expect(stopped.err).toContain("Stopped by the owner");
+    expect(made(calls).at(-1)).toBe(last);
+    rmSync(join(desk.agents, "STOP"));
+  });
+
+  it.each([
+    ["it is started", "POST start", false],
+    ["its start is looked up", "GET start", false],
+    ["the start of one is refused", "GET start", true],
+  ] as const)("makes no other call when STOP appears while %s, and the task stays open", async (_, last, refused) => {
+    const { here, reviewer, builder } = await scene();
+    const event = desk.core.deliver(here, builder, reviewer, "Please review branch x.");
+    if (refused) {
+      const body = refusalBody(409, "Delivery cannot be started");
+      desk.core.fail({ method: "POST", path: /\/start$/, answer: { status: 409, body } });
+    }
+    const calls = desk.core.calls.length;
+    desk.core.now = () => {
+      if (made(calls).at(-1) === last) writeFileSync(join(desk.agents, "STOP"), "");
+      return desk.now;
+    };
+    const stopped = await wait();
+    expect(stopped).toMatchObject({ code: 2, printed: "" });
+    expect(stopped.err).toContain("Stopped by the owner");
+    expect(made(calls).at(-1)).toBe(last);
+    expect(desk.state("reviewer").open.event).toBe(event.eventId);
+    desk.core.now = () => desk.now;
+    rmSync(join(desk.agents, "STOP"));
+    expect((await check()).out.text).toBe("Please review branch x.");
+  });
+
   it("is not shown when its wake cannot be counted", async () => {
     const { here, reviewer, builder } = await scene();
     const event = desk.core.deliver(here, builder, reviewer, "news", { intent: "inform" });
@@ -1108,6 +1175,16 @@ describe("the daily limit of wakes", () => {
         desk.core.deliver(here, stranger, reviewer, `Answer ${i}`, news);
         expect((await wait()).out.text).toBe(`Answer ${i}`);
       }
+    });
+
+    it("but not for one that did not go out", async () => {
+      const all = await share(20);
+      const body = { stored: false, atom_id: null, reason: "No." };
+      desk.core.fail({ method: "POST", path: /\/memory\/write$/, answer: { status: 200, body } });
+      expect((await ask("Is it green?")).err).toContain("The room did not take the text: No.");
+      expect(await heard(all, "buy now")).toBe(false);
+      expect((await ask("Is it green now?")).code).toBe(0);
+      expect(await heard(all, "It is green.")).toBe(true);
     });
 
     it("but not for messages that were refused, and not for those of another day", async () => {

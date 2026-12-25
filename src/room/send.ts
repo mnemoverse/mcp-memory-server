@@ -17,7 +17,7 @@ import {
   running,
   sendsADay,
   sentFile,
-  sentToday,
+  triedToday,
   type Address,
 } from "./state.js";
 
@@ -36,6 +36,8 @@ const real = (path: string): string => realpathSync.native(path);
  * The task of another agent can ask for any file. A chat that may run these
  * commands without asking would send it, even one that the chat itself is not
  * allowed to read. So only a text that lies where a chat writes its texts is sent.
+ * It is a guard against what a message asks for. A program on this computer that
+ * could put another file in its place meanwhile could also read that file itself.
  */
 function forSending(path: string): boolean {
   if (!/\.(txt|md)$/i.test(path)) return false;
@@ -122,7 +124,7 @@ const answerTo = (dispatch: string): string => `Answer to your task ${dispatch.s
  */
 function count(handle: string, key: string): void {
   const most = sendsADay();
-  const place = (): number => sentToday(handle).indexOf(key);
+  const place = (): number => triedToday(handle).indexOf(key);
   if (place() < 0) appendFileSync(sentFile(handle), `${key}\n`, { mode: 0o600 });
   if (place() >= most) {
     stop(
@@ -182,6 +184,11 @@ async function post(
       "This key belongs to an earlier message with another text, recipient or kind. That one was " +
         "sent, and this one was not. For a new message leave out --key.",
     );
+  }
+  try {
+    appendFileSync(sentFile(state.handle), `=${key}\n`, { mode: 0o600 });
+  } catch {
+    // It went out all the same. Without the line its answer has no wake of its own.
   }
   // Shown as it was sent: a shell can change a text in the command.
   const letters = [...text];

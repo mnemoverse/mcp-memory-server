@@ -39,8 +39,12 @@ export const terminal = {
 
 /** The account key and the token of the agent, each also as JSON and a URL write it. */
 const secrets = new Set<string>();
-/** Whoever sends such a value says it here first. From then on it is taken out of what is printed. */
+/**
+ * Whoever sends such a value says it here first. From then on it is taken out of what is printed.
+ * One of a few letters, such as "dev", is none: names and ordinary words hold it.
+ */
 export function secret(value: string): void {
+  if (value.length < 8) return;
   for (const form of [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value)]) {
     secrets.add(form);
   }
@@ -63,13 +67,16 @@ export const print = (value: object): void => {
 const visible = (text: string): string =>
   text.replace(/(?!\n)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, escapeUnits);
 
-/** The letters and digits alone, also those that JSON or a URL writes as numbers. */
-const bare = (words: string): string =>
-  words.replace(
-    /(?:%|\\u00)([0-9a-f]{2})|\\u[0-9a-f]{4}|\\[bfnrt]|[^a-z0-9]/gi,
-    (_, code?: string) =>
-      code ? String.fromCharCode(parseInt(code, 16)).replace(/[^a-z0-9]/i, "") : "",
+/**
+ * The letters and digits alone, also those that JSON or a URL writes as numbers.
+ * Twice: a backslash in front of one of them can be an escape, or nothing at all.
+ */
+function bare(words: string): string[] {
+  const read = words.replace(/(?:%|\\u00)([0-9a-f]{2})/gi, (_, code: string) =>
+    String.fromCharCode(parseInt(code, 16)),
   );
+  return [/\\u[0-9a-f]{4}|\\[bfnrt]|[^a-z0-9]/gi, /[^a-z0-9]/gi].map((rest) => read.replace(rest, ""));
+}
 
 /**
  * Whether the key or a token is in the words, also broken up or written as
@@ -77,14 +84,13 @@ const bare = (words: string): string =>
  * An example such as <key> is no secret, and ordinary words hold its few letters.
  */
 export function holdsSecret(words: string): boolean {
-  // Twice: a backslash in front of a letter of the key looks like an escape and is none.
-  const spellings = [bare(words), words.replace(/[^a-z0-9]/gi, "")];
-  return [...secrets].some((value) => {
-    // As it is, too: behind a % or a backslash its first letters look like a number.
-    if (value.length > 7 && words.includes(value)) return true;
-    const letters = bare(value);
-    return letters.length > 9 && spellings.some((spelling) => spelling.includes(letters));
-  });
+  const spellings = bare(words);
+  // As it is, too: behind a % or a backslash its first letters look like a number.
+  return [...secrets].some(
+    (value) =>
+      words.includes(value) ||
+      bare(value).some((letters) => letters.length > 9 && spellings.some((one) => one.includes(letters))),
+  );
 }
 
 /** Takes the key and the token out of the words, whoever wrote them. */
@@ -105,12 +111,13 @@ export function harmless(words: string): string {
 /** A sentence can carry words of Node as well, and they can quote a header. */
 export const tell = (sentence: string): void => terminal.write(2, `${visible(hidden(sentence))}\n`);
 
-const PACKAGE = "@mnemoverse/mcp-memory-server";
-export const { version } = createRequire(import.meta.url)("../../package.json") as {
+const itself = createRequire(import.meta.url)("../../package.json") as {
+  name: string;
   version: string;
 };
+export const { version } = itself;
 const root = dirname(dirname(dirname(fileURLToPath(import.meta.url)))).replace(/\\/g, "/");
-const installed = root.endsWith(`/node_modules/${PACKAGE}`);
+const installed = root.endsWith(`/node_modules/${itself.name}`);
 
 /**
  * A command the reader can run as it is.
@@ -123,7 +130,7 @@ const installed = root.endsWith(`/node_modules/${PACKAGE}`);
 export const ready = (...words: string[]): string =>
   [
     installed
-      ? `npx -y ${PACKAGE}@${version} room`
+      ? `npx -y ${itself.name}@${version} room`
       : `node "${root}/dist/index.js" room`,
     ...words,
   ].join(" ");

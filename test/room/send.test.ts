@@ -21,9 +21,11 @@ async function scene(accept: "own" | "room" = "own"): Promise<{
 }
 const send = (...more: string[]) => room("send", "--as", "builder", "--to", "reviewer", ...more);
 const sent = () => desk.core.done("POST", /\/dispatches$/);
+/** The keys that count for the daily limit. A line behind an = says that the message went out. */
 const log = () => {
   const name = readdirSync(desk.agents).find((one) => one.endsWith(".sent"));
-  return name ? readFileSync(join(desk.agents, name), "utf8").split("\n").filter(Boolean) : [];
+  const lines = name ? readFileSync(join(desk.agents, name), "utf8").split("\n") : [];
+  return lines.filter((line) => line && !line.startsWith("="));
 };
 
 describe("send", () => {
@@ -204,6 +206,7 @@ describe("send", () => {
     ["the key in a URL", ({ key }: { key: string }) => `https://x.test/?k=${key.replace(/./g, (letter) => `%${letter.charCodeAt(0).toString(16)}`)}`],
     ["the key with a space in it", ({ key }: { key: string }) => `${key.slice(0, 20)} ${key.slice(20)}`],
     ["the key with backslashes in it", ({ key }: { key: string }) => key.replace("abcdef", "a\\bcde\\f")],
+    ["the key with a backslash and a number in it", ({ key }: { key: string }) => key.replace("s3rv", "%73%33rv").replace("abc", "a\\bc")],
     ["the token of the agent", ({ token }: { token: string }) => `X-Room-Agent-Token: ${token}`],
   ])("does not send a text with %s in it, nor an answer", async (_, words) => {
     // The key of a service of somebody's own does not begin like ours.
@@ -340,6 +343,8 @@ describe("a file whose text is sent", () => {
   beforeEach(async () => {
     project = mkdtempSync(join(modules, ".room-test-"));
     mkdirSync(join(project, "secrets"));
+    // Also when the repository itself lies in the folder for temporary files.
+    for (const name of ["TEMP", "TMP", "TMPDIR"]) vi.stubEnv(name, desk.home);
     vi.spyOn(process, "cwd").mockReturnValue(project);
     await scene();
     calls = desk.core.calls.length;
@@ -365,7 +370,6 @@ describe("a file whose text is sent", () => {
   });
 
   it("can lie anywhere in the folder for temporary files", async () => {
-    for (const name of ["TEMP", "TMP", "TMPDIR"]) vi.stubEnv(name, desk.home);
     mkdirSync(join(desk.home, "chat", "scratch"), { recursive: true });
     for (const file of [put(desk.home, "..task.md"), put(desk.home, "chat", "scratch", "task.txt")]) {
       expect((await send("--file", file)).out.text).toBe("Built.");

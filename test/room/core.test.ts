@@ -224,7 +224,7 @@ describe("the account key and the token of the agent are never printed", () => {
     ["with a control character inside, in an object", (value) => ({ why: broken(value, "\u0001") })],
     ["with a zero-width space inside", (value) => broken(value, "\u200b")],
     ["with a letter inside that no font shows", (value) => broken(value, "\u3164")],
-    ["with a backslash in front of letters that JSON escapes", (value) => value.replace(/[bfnrt]/g, "\\$&")],
+    ["with a backslash in front of letters that JSON escapes", (value) => [...value].map((one) => ("bfnrt".includes(one) ? `\\${one}` : one)).join("")],
   ];
   /** With the letters that JSON and a URL write as numbers. */
   const read = (text: string) =>
@@ -315,6 +315,9 @@ describe("the account key and the token of the agent are never printed", () => {
   it("a key of a few letters does not count as one, because ordinary words hold it", async () => {
     vi.stubEnv("MNEMOVERSE_API_KEY", desk.core.account("ann", "dev"));
     const here = desk.core.room("ann");
+    const joined = await room("join", "--as", "developer", "--room", here.id);
+    expect(joined.out.joined).toBe("developer");
+    expect(joined.out.next[0]).toContain("room wait --as developer"); // a command that works
     await room("join", "--as", "builder", "--room", here.id);
     desk.core.agent(here, "ann", "reviewer");
     const file = join(desk.home, "task.txt");

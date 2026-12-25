@@ -89,7 +89,10 @@ export const folder = (): string => process.env.ROOM_WAKE_HOME || owners();
 export const makeFolder = (): void =>
   void mkdirSync(folder(), { recursive: true, mode: 0o700 });
 export const file = (handle: string): string => join(folder(), `${handle}.json`);
-/** Holds the keys of the messages that an agent sent on the present day (UTC), one in a line. */
+/**
+ * Holds the keys of the messages that an agent sent on the present day (UTC), one in a line:
+ * each when it is tried, and once more behind an = when it went out.
+ */
 export const sentFile = (handle: string): string => join(folder(), `${handle}.${today()}.sent`);
 
 // ---- what stops an agent ----
@@ -131,19 +134,21 @@ export const wokenToday = ({ woken }: State): { count: number; others: number } 
   woken?.day === today()
     ? { count: woken.count, others: woken.others ?? 0 }
     : { count: 0, others: 0 };
-/** The keys of the messages of the present day, also of those that failed or that the limit refused. */
-export function sentToday(handle: string): string[] {
+function sentLines(handle: string): string[] {
   const list = sentFile(handle);
   if (!existsSync(list)) return [];
-  const keys = patiently(() => readFileSync(list, "utf8")).split("\n").filter(Boolean);
-  return [...new Set(keys)];
+  return [...new Set(patiently(() => readFileSync(list, "utf8")).split("\n").filter(Boolean))];
 }
+/** The keys of the messages of the present day, also of those that failed or that the limit refused. */
+export const triedToday = (handle: string): string[] =>
+  sentLines(handle).filter((line) => !line.startsWith("="));
 /**
  * How many wakes of a day news from other accounts may use up: a fifth of them,
- * and one for each message that the agent sent, because an answer is such news.
+ * and one for each message that went out, because an answer is such news.
  */
 export const shareOfOthers = (handle: string): number =>
-  Math.max(1, Math.floor(wakesADay() / 5)) + Math.min(sentToday(handle).length, sendsADay());
+  Math.max(1, Math.floor(wakesADay() / 5)) +
+  sentLines(handle).filter((line) => line.startsWith("=")).length;
 
 // ---- the file ----
 
@@ -215,8 +220,8 @@ export function load(handle: string): Address {
 
 export function save(state: State): void {
   const now = holder(lockOf(state.handle));
-  // Another process has taken the lock since, because it found the same stale one. It goes on.
-  // It may have finished by now, and then no lock is there, but what it wrote has to stay.
+  // A person can delete the lock, as `alone` says, and then another process can take it. That
+  // one goes on. It may have finished by now, with no lock left, but what it wrote has to stay.
   if (now === null) {
     stop(
       `Another command may have used the name ${state.handle} meanwhile: the lock of this one is gone. ` +
@@ -272,45 +277,64 @@ export function running(handle: string): boolean {
   return pid !== null && lives(pid);
 }
 
+const ours = (lock: string): boolean => holder(lock) === String(process.pid);
+const drop = (lock: string): void => patiently(() => rmSync(lock, { force: true }));
+
+/**
+ * Takes the lock, or gives the number of the process that has it, or "" when
+ * another one is just taking it.
+ *
+ * The lock of a process that is gone is removed first, and that needs a lock of
+ * its own, named after the one that is gone. So of all who found the same stale
+ * lock one at a time looks again and removes it, and a process that was held up
+ * in between never removes the new lock of another one.
+ */
+function take(lock: string): string | null {
+  for (let turn = 0; turn < 3; turn++) {
+    try {
+      const fd = patiently(() => openSync(lock, "wx", 0o600));
+      writeSync(fd, String(process.pid));
+      closeSync(fd);
+      return ours(lock) ? null : "";
+    } catch (error) {
+      if (codeOf(error) !== "EEXIST") throw error;
+    }
+    const pid = holder(lock);
+    if (pid === null) continue; // released in this moment
+    if (!pid && young(lock)) return "";
+    if (lives(pid)) return pid;
+    const right = `${lock}.${/^\d+$/.test(pid) ? pid : 0}`;
+    if (take(right) !== null) return "";
+    try {
+      if (holder(lock) === pid && (pid || !young(lock))) drop(lock);
+    } finally {
+      drop(right);
+    }
+  }
+  return "";
+}
+
 /**
  * Only the holder of the lock writes the state. `send` writes none and needs no
  * lock. Returns the release, which also runs when the process exits.
  */
 export function alone(handle: string): () => void {
   const lock = lockOf(handle);
-  const ours = (): boolean => holder(lock) === String(process.pid);
+  const other = take(lock);
+  if (other) {
+    stop(
+      `${handle} is in use by process ${other}, most likely a wait that still runs. ` +
+        "If it is a wait of this chat, stop that background command. If the chat that started it " +
+        `is closed, end that process. If it is another program, delete ${lock}.`,
+    );
+  }
+  if (other !== null) busy(handle);
   const release = (): void => {
     process.off("exit", release);
-    if (ours()) patiently(() => rmSync(lock, { force: true }));
+    if (ours(lock)) drop(lock);
   };
-  for (let turn = 0; turn < 2; turn++) {
-    try {
-      const fd = patiently(() => openSync(lock, "wx", 0o600));
-      writeSync(fd, String(process.pid));
-      closeSync(fd);
-      process.once("exit", release);
-      // Another process may have been removing the same stale lock and taken this one with it.
-      clock.nap(200);
-      if (ours()) return release;
-      busy(handle);
-    } catch (error) {
-      if (codeOf(error) !== "EEXIST") throw error;
-    }
-    const pid = holder(lock);
-    if (pid === null) continue; // released in this moment
-    if (!pid && young(lock)) busy(handle);
-    if (lives(pid)) {
-      stop(
-        `${handle} is in use by process ${pid}, most likely a wait that still runs. ` +
-          "If it is a wait of this chat, stop that background command. If the chat that started it " +
-          `is closed, end that process. If it is another program, delete ${lock}.`,
-      );
-    }
-    // Its owner is gone. A process that is held up right here can remove the new lock of another
-    // one. That one finds it out in `save`, before it writes, prints or starts anything more.
-    if (holder(lock) === pid) patiently(() => rmSync(lock, { force: true }));
-  }
-  return busy(handle);
+  process.once("exit", release);
+  return release;
 }
 
 /** Loads the state, takes the lock and loads again: the state may have changed in between. */
