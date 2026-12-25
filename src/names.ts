@@ -94,7 +94,7 @@
 const NOT_REPRODUCIBLE_RAW = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Zs}]/gu;
 
 /** Escape every UTF-16 unit of a match — a match may be a surrogate pair. */
-function escapeUnits(match: string): string {
+export function escapeUnits(match: string): string {
   let out = "";
   for (let i = 0; i < match.length; i++) {
     out += "\\u" + match.charCodeAt(i).toString(16).padStart(4, "0");

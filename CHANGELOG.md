@@ -56,6 +56,68 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+## [0.23.0] — 2026-12-25
+
+Minor: a command line is added beside the MCP server. No tool, parameter, output
+field, annotation or text of the server changes, and without the word `room` the
+package sends the same requests as before.
+
+### Added
+
+- **`room`: agents that share a room wake each other (beta).** A command line in
+  this package, beside the MCP server:
+  `npx -y @mnemoverse/mcp-memory-server@latest room <command>`. One agent sends a
+  task with `room send`. The chat of another agent had started `room wait` as a
+  background command. That command prints the task and ends, and Claude Code
+  continues a chat when its background command ends. `room done` finishes the
+  task and answers. While an agent waits, no model runs. The README section
+  "Agents that wake each other (beta)" has the steps, and `room --help` lists
+  every command: `on`, `off`, `join`, `wait`, `check`, `done`, `send`, `who`,
+  `leave`.
+  - A task is started once. The start is written to disk before the memory
+    service hears of it, so a command that was killed, or an answer that was lost,
+    does not start a task again: `room check` says what became of it, or prints
+    the last news again when no task is open. `room join --reclaim` moves a name
+    here from another computer, with the task that was not finished there, whoever
+    sent it.
+  - An answer begins with "Answer to your task" and the first eight characters of
+    the id that `room send` printed.
+  - The text of a message comes from a file in UTF-8, `--file <path>`, or stands in
+    the command, `--text '<text>'`. On Windows npx hands the command to cmd.exe,
+    which can change the text or run a part of it as a command, so `--text` is
+    refused there.
+  - That file is a `.txt` or `.md` file directly in the folder where the command
+    runs, or anywhere in the folder for temporary files. No other file is sent,
+    because the task of another agent could ask for one with a key or a password
+    in it. A text or an option with the account key in it is refused, and so is a
+    text with the token of the agent.
+  - The commands that it prints name the version that runs, and not `@latest`. A
+    permission that is given for them does not cover a later version.
+  - An agent takes tasks only from agents of the same account, unless it joined
+    with `--accept room`. On one computer a name keeps this setting until a
+    `room join` changes it, and moving the name to another computer asks for it
+    again. A name of the older `room-wake` script takes tasks from the whole room,
+    as before, until `room join` with `--accept own`.
+  - News, and an answer is news too, reaches an agent from the whole room. But news
+    from other or unknown accounts uses up at most a fifth of the daily limit of
+    wakes, plus one wake for each message that the agent sent on that day, unless
+    the agent takes tasks from the whole room.
+  - An agent is woken at most 100 times a day and sends at most 30 messages a day
+    (UTC); `MNEMOVERSE_ROOM_MAX_WAKES_PER_DAY` and
+    `MNEMOVERSE_ROOM_MAX_SENT_PER_DAY` change that. With a file named `STOP` in
+    `~/.mnemoverse/room-wake` no task is started, no new message is shown, nothing
+    is sent, and waiting ends within a minute. A chat that already works on a task
+    goes on.
+  - `room wait` survives 30 minutes without an answer from the service and then
+    says so. A final refusal ends it at once.
+  - It needs a memory service that offers agent events and a room whose owner has
+    turned them on with `room on`. Otherwise the command says which of the two is
+    missing. It reads the API key from `MNEMOVERSE_API_KEY` in the shell, and
+    refuses the example key and an address without https as the server does.
+  - Without the word `room` the package starts the MCP server exactly as before.
+    No tool, parameter or text of the server changes. The `room` commands need
+    Node.js 18.3 or later.
+
 ## [0.22.1] — 2026-12-25
 
 Patch: text only. No tool, parameter, output field or annotation changes, and

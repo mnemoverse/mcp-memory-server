@@ -238,7 +238,7 @@ export function writeRequestBody(a: WriteArgs, author?: WriteAuthor): Record<str
  * with the example key from the install snippets. The agent got a 401, got
  * this server's generic replace-the-key sentence, and called again. A value this client can recognise as a placeholder WITHOUT any
  * request is still worth refusing before the network, exactly as
- * `refuseInsecureBaseUrl` (src/index.ts) refuses an insecure
+ * `refuseInsecureBaseUrl` (src/base-url.ts) refuses an insecure
  * MNEMOVERSE_API_URL before the network, for the same reason: a config-only
  * guard is checked once and costs nothing, while a wasted round trip costs a
  * rate-limited request every time an agent cannot help but retry.
@@ -272,7 +272,7 @@ export function writeRequestBody(a: WriteArgs, author?: WriteAuthor): Record<str
  */
 export function refusePlaceholderKey(
   key: string,
-): { toolCall: string; startupLog: string } | undefined {
+): { toolCall: string; startupLog: string; command: string } | undefined {
   const isLabelledPlaceholder = /^mk_live_[A-Z][A-Z_]*$/.test(key);
   const isTemplatePlaceholder = /^mk_live_[xX]{4,}$/.test(key);
   if (!isLabelledPlaceholder && !isTemplatePlaceholder) return undefined;
@@ -292,5 +292,9 @@ export function refusePlaceholderKey(
       `documentation, not a real key. Create one at ${KEYS_URL}, put it in ` +
       "the MCP client config in place of the placeholder, and restart. " +
       "Every memory tool will fail until it is replaced.",
+    // What a `room` command (src/room/) prints instead of calling anything.
+    command:
+      "MNEMOVERSE_API_KEY is still the example value from the documentation, " +
+      `so nothing was sent. Create a key at ${KEYS_URL} and put it there instead.`,
   };
 }
