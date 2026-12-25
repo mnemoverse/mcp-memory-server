@@ -323,6 +323,39 @@ describe("identity is the exact id, and nothing points down", () => {
     },
   );
 
+  it.each<[string, (correction: ReadItem) => ReadItem[]]>([
+    ["listed after it", (correction) => [OUTDATED, correction]],
+    ["listed before it", (correction) => [correction, OUTDATED]],
+  ])(
+    "a memory in force that another entry says it superseded is not called current (%s)",
+    (_label, order) => {
+      // The other end of the link: the answer holds D, which lists C in
+      // `supersedes`, and not C itself. A prints as without `current`.
+      const correction: ReadItem = {
+        atom_id: D,
+        content: LATEST_TEXT,
+        domain: "ops",
+        created_at: "2026-06-19T04:30:00Z",
+        supersedes: [C],
+      };
+      const items = order(correction);
+      const view = chainView(items);
+      const k = items.indexOf(OUTDATED);
+      const text = items.map((it, i) => formatReadItem(it, i, view)).join("\n\n");
+      expect(formatReadItem(OUTDATED, k, view)).toBe(
+        `${k + 1}. ${OLD_TEXT} ("reindex") @"ops" · 2026-02-11 09:00Z\n` +
+          `   id: ${A}\n` +
+          `   superseded by ${C}: this entry is marked as outdated`,
+      );
+      expect(text).not.toContain("Current version");
+      expect(text).toContain(`id: ${D}\n   supersedes ${C}`);
+      expect(count(text, LATEST_TEXT)).toBe(1);
+      const data = structuredChainItem(OUTDATED, k, view);
+      expect(data).not.toHaveProperty("current");
+      expect(data.superseded_by).toBe(C);
+    },
+  );
+
   it("an entry number is printed only for an EARLIER entry", () => {
     const items: ReadItem[] = [
       { atom_id: A, content: "a", domain: "ops", superseded_by: B },

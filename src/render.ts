@@ -528,18 +528,22 @@ export interface ChainView {
 
 export function chainView(items: readonly (ReadItem | RecentItem)[]): ChainView {
   const entryOf = new Map<string, number>();
-  // The exact ids this answer itself shows marked as outdated. A feed page is
-  // assembled from several requests, so a correction written between two of
-  // them can leave an earlier entry's `current` naming a memory that a later
-  // entry shows superseded (core's lookup can race the same way inside one
-  // answer). Such a `current` is not printed as the memory in force: the
-  // entry prints as it does without one, and no successor the service did
-  // not send for that entry is put in its place. Every text still prints.
+  // The exact ids this answer itself shows marked as outdated, from either
+  // end of a link: an entry that carries `superseded_by`, and every id an
+  // entry lists in `supersedes`. A feed page is assembled from several
+  // requests, so a correction written between two of them can leave an
+  // earlier entry's `current` naming a memory that a later entry shows
+  // superseded, or that a later entry (the correction) says it superseded;
+  // core's lookup can race the same way inside one answer. Such a `current`
+  // is not printed as the memory in force: the entry prints as it does
+  // without one, and no successor the service did not send for that entry is
+  // put in its place. Every entry still prints its own text.
   const outdated = new Set<string>();
   items.forEach((it, i) => {
     const id = wireId(it?.atom_id);
     if (id !== undefined && !entryOf.has(id)) entryOf.set(id, i + 1);
     if (id !== undefined && wireId(it?.superseded_by) !== undefined) outdated.add(id);
+    for (const earlier of wireIds(it?.supersedes)) outdated.add(earlier);
   });
   // Where each memory's text stands so far: the entry that printed it as a
   // memory in force, and the entry that printed it as its own text.

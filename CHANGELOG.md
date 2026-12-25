@@ -133,11 +133,12 @@ A memory service that does not send `current` (one from before it, or one
 that has not turned it on, or a request whose own filters leave the memory in
 force out) gets the entry as before, with the new mark under its id:
 `superseded by <id>: this entry is marked as outdated`. So does an entry whose
-`current` names a memory that the same answer shows marked as outdated: a
-`memory_list_recent` page is put together from several requests, and a
-correction saved between two of them would otherwise leave one entry calling
-current what a later entry shows superseded. Its structured item then carries
-no `current`, and no other memory is put in its place.
+`current` names a memory that the same answer shows marked as outdated, as an
+entry that carries `superseded_by` or as an id another entry lists in
+`supersedes`: a `memory_list_recent` page is put together from several
+requests, and a correction saved between two of them would otherwise leave one
+entry calling current what a later entry shows superseded. Its structured item
+then carries no `current`, and no other memory is put in its place.
 
 ### Changed
 
