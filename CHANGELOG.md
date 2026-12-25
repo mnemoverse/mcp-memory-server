@@ -56,7 +56,7 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
-## [0.23.0] — 2026-12-24
+## [0.23.0] — 2026-12-25
 
 Minor: `memory_list_recent` gains one optional parameter (`include_history`).
 The structured item of `memory_read` and `memory_list_recent` gains two
