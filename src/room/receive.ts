@@ -22,6 +22,7 @@ import {
   spread,
   trouble,
   type Patient,
+  type Receipt,
 } from "./core.js";
 import { fileFor, print, ready, stop, tell } from "./say.js";
 import {
@@ -178,7 +179,7 @@ const inbox = (state: Address, wait: number): string =>
 export async function leftOver(state: Address): Promise<State["reclaimed"]> {
   const tasks: string[] = [];
   for (let at = state; ; ) {
-    const r = await attempt<Page>("GET", inbox(at, 0), { token: state.agent_token });
+    const r = await attempt<Page>("GET", inbox(at, 0), { has: "events", token: state.agent_token });
     if (r.status !== 200) return true;
     for (const { eventId, data } of r.data.events) {
       if (data.acknowledged === undefined) return true;
@@ -202,6 +203,7 @@ async function nextPage(
     allowed();
     const path = inbox(state, WAIT_MS);
     const r = await attempt<Page>("GET", path, {
+      has: "events",
       token: state.agent_token,
       timeout: WAIT_MS + 15_000,
     });
@@ -243,6 +245,7 @@ async function statusOf(
   patient: Patient,
 ): Promise<StartStatus | null> {
   const r = await repeat<StartStatus>("GET", `${mine(state)}/inbox/${event}/start`, {
+    has: "acknowledged",
     token: state.agent_token,
     expect: says("Delivery not found"),
     patient,
@@ -268,6 +271,7 @@ async function letterOf(
   patient: Patient,
 ): Promise<Letter | null> {
   const r = await repeat<Entry>("GET", entryOf(state, event), {
+    has: "content",
     token: state.agent_token,
     expect: deleted,
     patient,
@@ -366,15 +370,21 @@ export async function wait(as: string): Promise<void> {
           save(state);
           return print(await settle(state, patient, letter));
         }
+        const again =
+          state.printing === event &&
+          "This news may have been printed before. If it was read, it needs nothing more.";
+        state.printing = event;
         save(state); // before it is printed: a wake that cannot be counted must not happen
         // A process that dies between these two lines leaves news that is told and counted
-        // again. In the other order it could be lost, and nobody would know.
-        print(message(state, { event, kind, sent }, letter, missed(state)));
+        // again, with that note. In the other order it could be lost, and nobody would know.
+        print(message(state, { event, kind, sent, again }, letter, missed(state)));
+        delete state.printing;
         state.news = { event, sent, own, from: letter.from };
         state.told = { event, cursor }; // whatever happens to the next call, it is not told twice
         save(state);
         // The chat wakes when this process ends. So Core is asked once, and again by the next wait.
-        const { status } = await attempt("POST", `${mine(state)}/ack`, {
+        const { status } = await attempt<Receipt>("POST", `${mine(state)}/ack`, {
+          has: "acknowledged",
           token: state.agent_token,
           body: { event_id: event },
         });
@@ -447,7 +457,11 @@ async function settle(state: Address, patient: Patient, letter?: Letter): Promis
   const gone = (): object => closed("It no longer exists in the room.");
   for (const patience = patient(); ; ) {
     allowed();
-    const start = await attempt("POST", at, { token, body: { ticket_id: ticket } });
+    const start = await attempt<{ event_id: string }>("POST", at, {
+      has: "event_id",
+      token,
+      body: { ticket_id: ticket },
+    });
     const known = await statusOf(state, event, patient);
     if (!known) return gone();
     if (known.acknowledged) {
@@ -502,7 +516,7 @@ async function lastNews(state: Address, besides: object): Promise<object> {
   const next = [waitAgain(state)];
   if (!news) return { ...besides, next };
   const path = entryOf(state, news.event);
-  const r = await attempt<Entry>("GET", path, { token: state.agent_token });
+  const r = await attempt<Entry>("GET", path, { has: "content", token: state.agent_token });
   if (r.status !== 200 && !deleted(r)) {
     return { last_news: `The last news could not be read now. ${trouble(r, path)}`, ...besides, next };
   }

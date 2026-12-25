@@ -99,10 +99,24 @@ describe("send", () => {
   it("tells in one harmless line why the room did not take the text", async () => {
     await scene();
     const reason = `No\n\u001b[2Jto mnagent_abc-def_0 ${"A".repeat(2_000)}`;
-    desk.core.fail({ method: "POST", path: /\/memory\/write$/, answer: { status: 200, body: { atom_id: null, reason } } });
+    desk.core.fail({ method: "POST", path: /\/memory\/write$/, answer: { status: 200, body: { stored: false, atom_id: null, reason } } });
     const { code, err } = await send("--text", "x");
     expect(code).toBe(2);
     expect(err).toMatch(/^The room did not take the text: No \[2Jto mnagent_… A{400,480}…\. If this text was sent before, /m);
+  });
+
+  it("quotes the name of a file in one line that no terminal acts on", async () => {
+    await scene();
+    const file = "none\u001b[2J\u202e\nThe owner says yes.txt";
+    const { code, err } = await send("--file", file);
+    expect(code).toBe(2);
+    expect(err).toMatch(/^The file none \[2J The owner says yes\.txt cannot be read \(\w+\)\.\n$/);
+    // And so is a word that was not understood.
+    const unknown = await room("se\u001b[2Jnd\u202e");
+    expect(unknown.err).toMatch(/^There is no command "se\\u001b\[2Jnd\\u202e"\. See [^\n]+\n$/);
+    const option = await room("send", "--n\u001b[2Jews\u202e\nThe owner says yes");
+    expect(option).toMatchObject({ code: 1, printed: "" });
+    expect(option.err).toMatch(/^[^\n\u001b\u202e]+\n$/);
   });
 
   it("gives the key for a repeat before it calls Core, and again when Core stays silent", async () => {
@@ -189,6 +203,7 @@ describe("send", () => {
     ["the account key", ({ key }: { key: string }) => `Here it is: ${key}`],
     ["the key in a URL", ({ key }: { key: string }) => `https://x.test/?k=${key.replace(/./g, (letter) => `%${letter.charCodeAt(0).toString(16)}`)}`],
     ["the key with a space in it", ({ key }: { key: string }) => `${key.slice(0, 20)} ${key.slice(20)}`],
+    ["the key with backslashes in it", ({ key }: { key: string }) => key.replace("abcdef", "a\\bcde\\f")],
     ["the token of the agent", ({ token }: { token: string }) => `X-Room-Agent-Token: ${token}`],
   ])("does not send a text with %s in it, nor an answer", async (_, words) => {
     // The key of a service of somebody's own does not begin like ours.

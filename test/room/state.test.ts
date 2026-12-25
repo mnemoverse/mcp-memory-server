@@ -238,12 +238,24 @@ describe("the lock of an agent", () => {
     expect(readFileSync(lock(), "utf8")).toBe(alive); // and it stays theirs
   });
 
-  it("that a person deleted is not missed", async () => {
+  it("that is gone stops the command before it writes, prints or starts anything", async () => {
     const { here, reviewer, builder } = old();
+    const before = readFileSync(file(), "utf8");
+    // Another command took it for stale, did its work and ended. Or a person deleted it.
     desk.core.idle = () => {
       rmSync(lock());
       desk.core.deliver(here, builder, reviewer, "Please review branch x.");
+      desk.core.idle = () => {};
     };
+    expect(await room("wait", "--as", "reviewer")).toMatchObject({
+      code: 2,
+      printed: "",
+      err:
+        "Another command may have used the name reviewer meanwhile: the lock of this one is gone. " +
+        "It stopped before it wrote anything more, and nothing is lost. Run it again.\n",
+    });
+    expect(readFileSync(file(), "utf8")).toBe(before); // what the other one wrote would stay
+    expect(desk.core.calls.filter(({ path }) => path.endsWith("/start"))).toEqual([]);
     expect((await room("wait", "--as", "reviewer")).out.text).toBe("Please review branch x.");
   });
 

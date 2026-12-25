@@ -61,6 +61,8 @@ export interface State {
   };
   /** The last news that was printed, for `check`. */
   news?: { event: string; sent?: string; own?: boolean; from?: string };
+  /** News that is being printed. It stays here only when the process died before it could say so. */
+  printing?: string;
   /** A message that is settled here and may not be acknowledged at Core yet. */
   told?: { event: string; cursor?: string };
   /** The wakes of a day, and how many of them were news from other accounts. */
@@ -214,7 +216,14 @@ export function load(handle: string): Address {
 export function save(state: State): void {
   const now = holder(lockOf(state.handle));
   // Another process has taken the lock since, because it found the same stale one. It goes on.
-  if (now !== null && now !== String(process.pid)) busy(state.handle);
+  // It may have finished by now, and then no lock is there, but what it wrote has to stay.
+  if (now === null) {
+    stop(
+      `Another command may have used the name ${state.handle} meanwhile: the lock of this one is gone. ` +
+        "It stopped before it wrote anything more, and nothing is lost. Run it again.",
+    );
+  }
+  if (now !== String(process.pid)) busy(state.handle);
   const target = file(state.handle);
   const draft = `${target}.${process.pid}.new`;
   writeFileSync(draft, JSON.stringify({ ...state, version: STATE_VERSION }, null, 1), {
@@ -297,7 +306,9 @@ export function alone(handle: string): () => void {
           `is closed, end that process. If it is another program, delete ${lock}.`,
       );
     }
-    if (holder(lock) === pid) patiently(() => rmSync(lock, { force: true })); // its owner is gone
+    // Its owner is gone. A process that is held up right here can remove the new lock of another
+    // one. That one finds it out in `save`, before it writes, prints or starts anything more.
+    if (holder(lock) === pid) patiently(() => rmSync(lock, { force: true }));
   }
   return busy(handle);
 }

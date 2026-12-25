@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { join, leave, turn, who } from "./address.js";
 import { connection, hideKey } from "./key.js";
 import { check, wait } from "./receive.js";
-import { codeOf, holdsSecret, ready, Stop, stop, tell, terminal, version } from "./say.js";
+import { codeOf, harmless, holdsSecret, ready, Stop, stop, tell, terminal, version } from "./say.js";
 import { done, send } from "./send.js";
 import { folder, sendsADay, wakesADay } from "./state.js";
 
@@ -149,8 +149,8 @@ export async function run(args: string[]): Promise<number> {
     await command.run(values as Values);
     return 0;
   } catch (error) {
-    if (codeOf(error)?.startsWith("ERR_PARSE_ARGS")) return misuse((error as Error).message);
-    tell(error instanceof Stop ? error.message : `Unexpected: ${(error as Error).message}`);
+    if (codeOf(error)?.startsWith("ERR_PARSE_ARGS")) return misuse(harmless((error as Error).message));
+    tell(error instanceof Stop ? error.message : `Unexpected: ${harmless((error as Error).message)}`);
     return 2;
   }
 }

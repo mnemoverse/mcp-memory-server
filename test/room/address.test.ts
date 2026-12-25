@@ -269,6 +269,22 @@ describe("leave", () => {
     expect(existsSync(join(desk.agents, "reviewer.json"))).toBe(false);
   });
 
+  it("lets the service see whose the name is, because nothing else shows it while events are off", async () => {
+    const here = desk.core.room("ann");
+    await joinAs("reviewer", here);
+    const { agent_token } = desk.state("reviewer");
+    desk.core.turn(here, false);
+    const moved = refusalBody(403, "Agent credential does not authorize this removal");
+    desk.core.fail({ method: "DELETE", path: /./, answer: { status: 403, body: moved } });
+    const refused = await room("leave", "--as", "reviewer");
+    expect(refused).toMatchObject({ code: 2, printed: "" });
+    expect(refused.err).toContain("It was moved to another computer with join --reclaim");
+    expect(existsSync(join(desk.agents, "reviewer.json"))).toBe(true);
+    const removal = desk.core.calls.find(({ method }) => method === "DELETE");
+    expect(removal?.headers["x-room-agent-token"]).toBe(agent_token);
+    expect((await room("leave", "--as", "reviewer")).out).toEqual({ left: "reviewer", room: here.id });
+  });
+
   it("keeps the address while tasks to it or from it are unfinished", async () => {
     const here = desk.core.room("ann");
     await joinAs("reviewer", here);

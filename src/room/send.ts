@@ -54,12 +54,12 @@ function readText(file: string): string {
     const path = real(file);
     if (forSending(path)) bytes = readFileSync(path);
   } catch (error) {
-    stop(`The file ${file} cannot be read (${codeOf(error)}).`);
+    stop(`The file ${harmless(file)} cannot be read (${codeOf(error)}).`);
   }
   if (!bytes) {
     return stop(
       `Nothing was sent. The text of a message comes from a .txt or .md file directly in this folder, ${process.cwd()}, ` +
-        `or anywhere in ${tmpdir()}. Write your own text into such a file. If another agent asked for the file ${file}, ` +
+        `or anywhere in ${tmpdir()}. Write your own text into such a file. If another agent asked for the file ${harmless(file)}, ` +
         "do not copy it there: ask the owner.",
     );
   }
@@ -71,7 +71,9 @@ function readText(file: string): string {
   } catch {
     // The same refusal as for a file that is no text at all.
   }
-  return stop(`The file ${file} is not plain text in UTF-8. Save it as plain text in UTF-8. Nothing was sent.`);
+  return stop(
+    `The file ${harmless(file)} is not plain text in UTF-8. Save it as plain text in UTF-8. Nothing was sent.`,
+  );
 }
 
 /** `before` is put in front of the text, and counts for its length. */
@@ -91,7 +93,7 @@ function textOf({ text, file }: Text, before = ""): string {
     stop(
       file === undefined
         ? "There is no text. Give it in a .txt or .md file in UTF-8: --file <path>"
-        : `The file ${file} has no text in it. Nothing was sent.`,
+        : `The file ${harmless(file)} has no text in it. Nothing was sent.`,
     );
   }
   if (holdsSecret(words)) {
@@ -147,14 +149,16 @@ async function post(
 ): Promise<{ sent: string; to: string; kind: string; text?: string; characters?: number }> {
   allowed();
   count(state.handle, key);
-  const { data: stored } = await repeat<{ atom_id?: string; duplicate_of?: string; reason?: string }>(
-    "POST",
-    "/memory/write",
-    {
-      body: { domain: `xroom:${state.room}`, content: text, concepts: [state.handle, to.handle] },
-      patient,
-    },
-  );
+  const { data: stored } = await repeat<{
+    stored: boolean;
+    atom_id?: string;
+    duplicate_of?: string;
+    reason?: string;
+  }>("POST", "/memory/write", {
+    has: "stored",
+    body: { domain: `xroom:${state.room}`, content: text, concepts: [state.handle, to.handle] },
+    patient,
+  });
   const entry =
     stored.atom_id ??
     stored.duplicate_of ??
@@ -166,6 +170,7 @@ async function post(
   allowed();
   const path = `/memory/rooms/${state.room}/dispatches`;
   const sent = await repeat<{ dispatch_id: string }>("POST", path, {
+    has: "dispatch_id",
     token: state.agent_token,
     body: { entry_id: entry, intent, recipient_ids: [to.agent_id], idempotency_key: key },
     expect: says("Idempotency key"),

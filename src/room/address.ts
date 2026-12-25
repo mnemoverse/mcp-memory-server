@@ -12,8 +12,8 @@ import {
   repeat,
   said,
   says,
-  type Agent,
   type Answer,
+  type Directory,
 } from "./core.js";
 import { fileFor, print, ready, stop } from "./say.js";
 import {
@@ -109,7 +109,7 @@ async function joined(
   }
 
   const path = `/memory/rooms/${room}/agents`;
-  const directory = await repeat<{ agents: Agent[] }>("GET", path);
+  const directory = await repeat<Directory>("GET", path, { has: "agents" });
   if (directory.protocol !== "ticket-v1") {
     stop(`${room} does not protect a task from starting twice, so this program does not use it.`);
   }
@@ -127,11 +127,16 @@ async function joined(
   }
 
   if (!here) save({ handle: as, room, accept });
-  const made = await (taken
-    ? attempt<Pick<Address, "agent_id" | "agent_token">>("POST", `${path}/${taken.agent_id}/rotate`)
-    : attempt<Pick<Address, "agent_id" | "agent_token">>("POST", path, {
-        body: { handle: as, accept_broadcast: false, execution_protocol: "ticket-v1" },
-      }));
+  const made = await attempt<Pick<Address, "agent_id" | "agent_token">>(
+    "POST",
+    taken ? `${path}/${taken.agent_id}/rotate` : path,
+    {
+      has: "agent_token",
+      body: taken
+        ? undefined
+        : { handle: as, accept_broadcast: false, execution_protocol: "ticket-v1" },
+    },
+  );
   if (made.status !== 200) {
     if (passing(made)) {
       stop(
@@ -161,14 +166,18 @@ async function joined(
     state.reclaimed = await leftOver(state);
     save(state);
   }
-  return welcome(state, await attempt("GET", path, { token: agent_token }));
+  return welcome(state, await attempt<Directory>("GET", path, { has: "agents", token: agent_token }));
 }
 
 /** False after a removal in the console, which leaves the files on this computer, or after a move. */
 const valid = async ({ room, agent_token }: State): Promise<boolean> => {
   const unknown = says("Agent credential");
   return !unknown(
-    await repeat("GET", `/memory/rooms/${room}/agents`, { token: agent_token, expect: unknown }),
+    await repeat<Directory>("GET", `/memory/rooms/${room}/agents`, {
+      has: "agents",
+      token: agent_token,
+      expect: unknown,
+    }),
   );
 };
 
@@ -186,7 +195,7 @@ const fromTheBeginning = ({ open, told, declined, unread, ...kept }: State): Sta
   told: told && { ...told, cursor: undefined },
 });
 
-function welcome(state: Address, directory?: Answer<{ agents: Agent[] }>): object {
+function welcome(state: Address, directory?: Answer<Directory>): object {
   // It is known only now: before, the room may have had no agent to say it of.
   const untold =
     directory?.status === 200 && directory.data.agents.every(({ own }) => own === undefined);
@@ -215,7 +224,8 @@ export const leave = ({ as, discard }: { as: string; discard?: boolean }): Promi
     // The account key alone removes an agent, also one that has moved to another computer
     // since. So this computer first shows that the name is still its own.
     const path = `/memory/rooms/${state.room}/agents`;
-    const check = await repeat<{ agents: Agent[] }>("GET", path, {
+    const check = await repeat<Directory>("GET", path, {
+      has: "agents",
       token: state.agent_token,
       // Off is a good moment to leave, and then Core answers nothing but the removal.
       expect: (r) => says("Agent credential")(r) || says("events are off")(r) || gone(r) || closed(r),
@@ -228,7 +238,7 @@ export const leave = ({ as, discard }: { as: string; discard?: boolean }): Promi
       );
     }
     if (says("Agent credential")(check)) {
-      const { data } = await repeat<{ agents: Agent[] }>("GET", path);
+      const { data } = await repeat<Directory>("GET", path, { has: "agents" });
       const there = data.agents.find(({ agent_id }) => agent_id === state.agent_id);
       if (there?.own === false) {
         stop(
@@ -242,10 +252,14 @@ export const leave = ({ as, discard }: { as: string; discard?: boolean }): Promi
         );
       }
     }
-    const removal = await repeat<{ discarded_requests?: number }>(
+    const removal = await repeat<{ agent_id: string; discarded_requests?: number }>(
       "DELETE",
       mine(state) + (discard ? "?discard_unacknowledged=true" : ""),
       {
+        has: "agent_id",
+        // While events are off nothing above could show whose the name is. A service that
+        // looks at the token here refuses a name that has moved.
+        token: state.agent_token,
         expect: (r) => gone(r) || says("unacknowledged requests")(r),
         patient: briefly(`Nothing was changed on this computer. Repeat: ${ready("leave", "--as", as)}`),
       },
@@ -288,7 +302,7 @@ export async function who(as: string): Promise<void> {
 export async function turn(named: string | undefined, enabled: boolean): Promise<void> {
   const room = roomOf(named);
   const path = `/memory/rooms/${room}/agent-events`;
-  const r = await repeat<{ enabled: boolean }>("PUT", path, { body: { enabled } });
+  const r = await repeat<{ enabled: boolean }>("PUT", path, { has: "enabled", body: { enabled } });
   if (r.data.enabled !== enabled) stop(`The Mnemoverse service did not take the change in ${room}.`);
   print({
     room,

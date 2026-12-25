@@ -3,6 +3,7 @@ import { mkdirSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { refusalBody, type FakeAgent, type FakeRoom } from "./fake-core.js";
+import { terminal } from "../../src/room/say.js";
 import { room, useDesk } from "./harness.js";
 
 const desk = useDesk();
@@ -190,6 +191,36 @@ describe("a message", () => {
     expect(desk.state("reviewer")).toEqual(before);
     desk.core.deliver(here, builder, reviewer, "a whole one");
     expect((await wait()).out.text).toBe("a whole one");
+  });
+
+  it("is news that comes again, and says so, when the process died right after it was printed", async () => {
+    const { here, reviewer, builder } = await scene();
+    const news = { intent: "inform" } as const;
+    desk.core.deliver(here, builder, reviewer, "Run 12 is green.", news);
+    const draft = join(desk.agents, `reviewer.json.${process.pid}.new`);
+    const write = vi.mocked(terminal.write).getMockImplementation()!;
+    vi.mocked(terminal.write).mockImplementation((fd, text) => {
+      write(fd, text);
+      if (fd === 1) mkdirSync(draft); // from here on nothing reaches the disk, as after a death
+    });
+    const first = await wait();
+    expect(first.out.text).toBe("Run 12 is green.");
+    expect(first.out).not.toHaveProperty("again");
+    rmdirSync(draft);
+    vi.mocked(terminal.write).mockImplementation(write);
+
+    const second = await wait();
+    expect(second.out).toMatchObject({
+      text: "Run 12 is green.",
+      again: "This news may have been printed before. If it was read, it needs nothing more.",
+    });
+    expect(second.printed.indexOf('"again"')).toBeLessThan(second.printed.indexOf('"text"'));
+    expect(desk.state("reviewer").woken.count).toBe(2); // the chat was woken twice
+    desk.core.deliver(here, builder, reviewer, "Run 13 is red.", news);
+    const third = await wait();
+    expect(third.out.text).toBe("Run 13 is red.");
+    expect(third.out).not.toHaveProperty("again");
+    expect(desk.state("reviewer")).not.toHaveProperty("printing");
   });
 
   it("is not shown when its wake cannot be counted", async () => {

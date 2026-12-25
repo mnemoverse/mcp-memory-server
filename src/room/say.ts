@@ -57,9 +57,11 @@ const without = (words: string): string =>
 export const print = (value: object): void => {
   // Before it is JSON: taken out of that, a key with a quote in it would break it.
   const json = JSON.stringify(value, (_, part) => (typeof part === "string" ? cleaned(part) : part), 1);
-  const unseen = /[\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\x7f-\x9f]/gu;
-  terminal.write(1, `${json.replace(unseen, escapeUnits)}\n`);
+  terminal.write(1, `${visible(json)}\n`);
 };
+/** Lines stay lines. Everything else that is not seen, or that a terminal acts on, is an escape. */
+const visible = (text: string): string =>
+  text.replace(/(?!\n)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, escapeUnits);
 
 /** The letters and digits alone, also those that JSON or a URL writes as numbers. */
 const bare = (words: string): string =>
@@ -75,11 +77,13 @@ const bare = (words: string): string =>
  * An example such as <key> is no secret, and ordinary words hold its few letters.
  */
 export function holdsSecret(words: string): boolean {
-  const joined = bare(words);
+  // Twice: a backslash in front of a letter of the key looks like an escape and is none.
+  const spellings = [bare(words), words.replace(/[^a-z0-9]/gi, "")];
   return [...secrets].some((value) => {
     // As it is, too: behind a % or a backslash its first letters look like a number.
     if (value.length > 7 && words.includes(value)) return true;
-    return bare(value).length > 9 && joined.includes(bare(value));
+    const letters = bare(value);
+    return letters.length > 9 && spellings.some((spelling) => spelling.includes(letters));
   });
 }
 
@@ -99,7 +103,7 @@ export function harmless(words: string): string {
 }
 
 /** A sentence can carry words of Node as well, and they can quote a header. */
-export const tell = (sentence: string): void => terminal.write(2, `${hidden(sentence)}\n`);
+export const tell = (sentence: string): void => terminal.write(2, `${visible(hidden(sentence))}\n`);
 
 const PACKAGE = "@mnemoverse/mcp-memory-server";
 export const { version } = createRequire(import.meta.url)("../../package.json") as {

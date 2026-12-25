@@ -33,7 +33,9 @@ export interface Answer<T = unknown> {
   why: string;
 }
 
-interface Options {
+interface Options<T> {
+  /** A field that Core's answer to this call always has. Without it a 200 is from somebody else. */
+  has: keyof T & string;
   token?: string;
   body?: object;
   timeout?: number;
@@ -61,7 +63,7 @@ function noAnswer(error: unknown, timeout: number): string {
 export async function attempt<T>(
   method: string,
   path: string,
-  { token, body, timeout = 30_000 }: Options = {},
+  { has, token, body, timeout = 30_000 }: Options<T>,
 ): Promise<Answer<T>> {
   const { base, key } = connection();
   if (token) secret(token);
@@ -86,7 +88,9 @@ export async function attempt<T>(
     // A proxy in front of Core has pages of its own, with any status and also as JSON.
     if (
       data &&
-      (response.status === 200 || typeof data.code === "string" || data.detail !== undefined)
+      (response.status === 200
+        ? has in data
+        : typeof data.code === "string" || data.detail !== undefined)
     ) {
       answer.status = response.status;
       answer.data = data as T & Refusal;
@@ -250,7 +254,7 @@ export async function repeat<T>(
     expect,
     patient = briefly(),
     ...options
-  }: Options & { expect?: (r: Answer) => boolean; patient?: Patient } = {},
+  }: Options<T> & { expect?: (r: Answer) => boolean; patient?: Patient },
 ): Promise<Answer<T>> {
   const patience = patient();
   for (;;) {
@@ -273,15 +277,23 @@ export interface Agent {
   own?: boolean;
 }
 
+export interface Directory {
+  agents: Agent[];
+}
 export async function agents(state: Address, patient?: Patient): Promise<Agent[]> {
   const path = `/memory/rooms/${state.room}/agents`;
-  return (await repeat<{ agents: Agent[] }>("GET", path, { token: state.agent_token, patient }))
-    .data.agents;
+  return (
+    await repeat<Directory>("GET", path, { has: "agents", token: state.agent_token, patient })
+  ).data.agents;
 }
 
+export interface Receipt {
+  acknowledged: boolean;
+}
 /** A delivery that is gone needs no acknowledgement any more. */
 export const acknowledge = (state: Address, event: string, patient?: Patient): Promise<Answer> =>
-  repeat("POST", `${mine(state)}/ack`, {
+  repeat<Receipt>("POST", `${mine(state)}/ack`, {
+    has: "acknowledged",
     token: state.agent_token,
     body: { event_id: event },
     expect: says("Delivery not found"),

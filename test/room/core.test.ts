@@ -149,6 +149,61 @@ describe("a repeat", () => {
   });
 });
 
+describe("a 200 that is not from the service", () => {
+  const page = { status: 200, body: { detail: "maintenance", status: "ok" } };
+
+  it("is asked again while an agent waits, and is no message", async () => {
+    const here = desk.core.room("ann");
+    await room("join", "--as", "reviewer", "--room", here.id);
+    const [reviewer, builder] = [desk.core.byName(here, "reviewer"), desk.core.agent(here, "ann", "builder")];
+    desk.core.fail({ method: "GET", path: /\/inbox\?/, answer: page, times: 3 });
+    desk.core.deliver(here, builder, reviewer, "Please review branch x.");
+    desk.core.fail({ method: "GET", path: /\/entry$/, answer: page });
+    desk.core.fail({ method: "GET", path: /\/start$/, answer: page });
+    expect((await room("wait", "--as", "reviewer")).out.text).toBe("Please review branch x.");
+  });
+
+  it("does not finish a task", async () => {
+    const here = desk.core.room("ann");
+    await room("join", "--as", "reviewer", "--room", here.id);
+    const [reviewer, builder] = [desk.core.byName(here, "reviewer"), desk.core.agent(here, "ann", "builder")];
+    const event = desk.core.deliver(here, builder, reviewer, "Please review branch x.");
+    await room("wait", "--as", "reviewer");
+    desk.core.fail({ method: "POST", path: /\/ack$/, answer: page, times: 5 });
+    const refused = await room("done", "--as", "reviewer");
+    expect(refused).toMatchObject({ code: 2, printed: "" });
+    expect(refused.err).toContain("The Mnemoverse service does not answer: HTTP 200, and not from the service.");
+    expect(desk.state("reviewer").open.event).toBe(event.eventId);
+    expect(event.acknowledged).toBe(false);
+    expect((await room("done", "--as", "reviewer")).out.finished).toBe(event.eventId);
+    expect(event.acknowledged).toBe(true);
+  });
+
+  it("leaves news to be settled by the next wait", async () => {
+    const here = desk.core.room("ann");
+    await room("join", "--as", "reviewer", "--room", here.id);
+    const [reviewer, builder] = [desk.core.byName(here, "reviewer"), desk.core.agent(here, "ann", "builder")];
+    const event = desk.core.deliver(here, builder, reviewer, "Run 12 is green.", { intent: "inform" });
+    desk.core.fail({ method: "POST", path: /\/ack$/, answer: page });
+    await room("wait", "--as", "reviewer");
+    expect(desk.state("reviewer").told.event).toBe(event.eventId);
+    desk.core.deliver(here, builder, reviewer, "Run 13 is red.", { intent: "inform" });
+    expect((await room("wait", "--as", "reviewer")).out.text).toBe("Run 13 is red.");
+    expect(event.acknowledged).toBe(true);
+  });
+
+  it.each([
+    ["a name", ["join", "--as", "reviewer"], "POST", /\/agents$/],
+    ["a switch", ["on"], "PUT", /\/agent-events$/],
+  ])("gives no %s", async (_, words, method, path) => {
+    const here = desk.core.room("ann");
+    desk.core.fail({ method, path, answer: page, times: 5 });
+    const refused = await room(...words, "--room", here.id);
+    expect(refused).toMatchObject({ code: 2, printed: "" });
+    expect(refused.err).toContain("HTTP 200, and not from the service");
+  });
+});
+
 describe("the account key and the token of the agent are never printed", () => {
   const PLAIN = "mk_live_0123456789abcdef0123456789abcdef01234567";
   const OTHER = 's3rv1ce/of+our"own==0123456789abcdef'; // a service of somebody's own gives such a key
@@ -169,6 +224,7 @@ describe("the account key and the token of the agent are never printed", () => {
     ["with a control character inside, in an object", (value) => ({ why: broken(value, "\u0001") })],
     ["with a zero-width space inside", (value) => broken(value, "\u200b")],
     ["with a letter inside that no font shows", (value) => broken(value, "\u3164")],
+    ["with a backslash in front of letters that JSON escapes", (value) => value.replace(/[bfnrt]/g, "\\$&")],
   ];
   /** With the letters that JSON and a URL write as numbers. */
   const read = (text: string) =>
