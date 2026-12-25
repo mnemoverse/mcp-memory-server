@@ -56,6 +56,24 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+## [0.22.1] — 2026-12-25
+
+Patch: text only. No tool, parameter, output field or annotation changes, and
+every call sends the same request as before.
+
+### Fixed
+
+- **`memory_history` no longer promises every revision.** Its description said
+  that it lists every revision of a memory, while its own answer can say that the
+  history is incomplete: the service returns up to 64 revisions of one memory,
+  names a deleted one by its id only, and the current one can then be missing.
+  The description now says so, and names the two fields that report it
+  (`dangling`, `truncated`). `memory_read`, which points at this tool, the README,
+  `llms.txt` and `llms-install.md` say the same.
+- The description of its `revisions` field says that all entries are versions of
+  one memory, even when their texts differ. An assistant that got two revisions
+  with different subjects told the user that the memory had no earlier version.
+
 ## [0.22.0] — 2026-12-24
 
 Minor: one tool is added (`memory_history`), `memory_write` gains one optional

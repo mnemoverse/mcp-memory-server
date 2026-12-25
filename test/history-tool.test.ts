@@ -95,7 +95,7 @@ describe("memory_history: what tools/list says", () => {
   it("memory_read points at it where it speaks of replaced memories", async () => {
     const { tools } = await mcp.client.listTools();
     expect(tools.find((t) => t.name === "memory_read")!.description).toContain(
-      "memory_history lists every revision of one memory",
+      "memory_history shows the revisions of one memory",
     );
   });
 });
