@@ -23,7 +23,7 @@ const desk = useDesk();
 /** Where /tmp leads. The repository itself can lie in the real one, and then every file of a test would be in it. */
 const slashTmp = vi.hoisted(() => ({ leadsTo: "/tmp" }));
 /** What another program does right before this one makes that call. */
-const before = vi.hoisted(() => ({}) as { openSync?: () => void; fstatSync?: () => void });
+const before = vi.hoisted(() => ({}) as { lstatSync?: () => void; openSync?: () => void; fstatSync?: () => void });
 vi.mock("node:fs", async (original) => {
   const real = await original<typeof import("node:fs")>();
   const native = (path: string) => real.realpathSync.native(path === "/tmp" ? slashTmp.leadsTo : path);
@@ -35,7 +35,11 @@ vi.mock("node:fs", async (original) => {
     before.fstatSync?.();
     return real.fstatSync(...words);
   }) as typeof real.fstatSync;
-  return { ...real, openSync, fstatSync, realpathSync: Object.assign(real.realpathSync.bind(real), { native }) };
+  const lstatSync = ((...words: Parameters<typeof real.lstatSync>) => {
+    before.lstatSync?.();
+    return real.lstatSync(...words);
+  }) as typeof real.lstatSync;
+  return { ...real, lstatSync, openSync, fstatSync, realpathSync: Object.assign(real.realpathSync.bind(real), { native }) };
 });
 
 async function scene(accept: "own" | "room" = "own"): Promise<{
@@ -460,11 +464,15 @@ describe("a file whose text is sent", () => {
       put(project, "secrets", "keys.txt");
     });
     afterEach(() => {
-      delete before.openSync;
-      delete before.fstatSync;
+      for (const call of ["lstatSync", "openSync", "fstatSync"] as const) delete before[call];
     });
+    const link = () => {
+      renameSync(chat, `${chat}-away`);
+      symlinkSync(join(project, "secrets"), chat, "junction");
+    };
     const replaced = async () => {
       const { code, printed, err } = await send("--file", task);
+      expect(Object.values(before)).toHaveLength(0);
       expect({ code, printed, err }).toEqual({
         code: 2,
         printed: "",
@@ -473,23 +481,34 @@ describe("a file whose text is sent", () => {
       expect(desk.core.calls).toHaveLength(calls);
     };
 
-    it("behind a link", async () => {
-      before.openSync = () => {
-        renameSync(chat, `${chat}-away`);
-        symlinkSync(join(project, "secrets"), chat, "junction");
+    /** Each of them once. */
+    const when = (call: keyof typeof before, act: () => void) => {
+      before[call] = () => {
+        delete before[call];
+        act();
       };
+    };
+    const another = () => {
+      renameSync(task, `${task}.away`);
+      put(chat, "keys.txt"); // with the same name
+    };
+
+    it.each(["lstatSync", "openSync"] as const)("behind a link to its folder, right before %s", async (call) => {
+      when(call, link);
+      await replaced();
+    });
+
+    it("also when it could have been sent as well", async () => {
+      when("openSync", another);
       await replaced();
     });
 
     it("and taken away again as soon as it was open", async () => {
-      before.openSync = () => {
-        renameSync(task, `${task}.away`);
-        put(chat, "keys.txt"); // another file with the same name
-      };
-      before.fstatSync = () => {
+      when("openSync", another);
+      when("fstatSync", () => {
         renameSync(task, `${task}.other`);
         renameSync(`${task}.away`, task);
-      };
+      });
       await replaced();
     });
   });
@@ -585,6 +604,25 @@ describe("done", () => {
     expect((await done()).err).toContain("There is no received task to finish");
   });
 
+  it("never takes an answer to an earlier task for one to the task that is open now", async () => {
+    const { here, reviewer, builder, task } = await received();
+    expect((await done("--task", task.eventId, "--text", "Built: green.")).code).toBe(0);
+    const next = desk.core.deliver(here, reviewer, builder, "Now delete the branch.");
+    await room("wait", "--as", "builder");
+    const calls = desk.core.calls.length;
+    const late = await done("--task", task.eventId, "--text", "Built: green.");
+    expect(late).toMatchObject({ code: 2, printed: "" });
+    expect(late.err).toMatch(
+      new RegExp(
+        `^Another task is open now, ${next.eventId}, and an answer to ${task.eventId} is not one to it\\. ` +
+          "Nothing was sent\\. See what is open: .* room check --as builder\\n$",
+      ),
+    );
+    expect(desk.core.calls).toHaveLength(calls);
+    expect(desk.state("builder").open.event).toBe(next.eventId);
+    expect((await done("--task", next.eventId)).out).toMatchObject({ finished: next.eventId });
+  });
+
   it("finishes without an answer", async () => {
     const { here, task } = await received();
     expect((await done()).out).toMatchObject({ finished: task.eventId, reply: null });
@@ -635,7 +673,7 @@ describe("done", () => {
     here.agents.delete(reviewer.agent_id);
     desk.core.agent(here, "bob", "reviewer");
     expect((await done("--text", "Built.")).err).toMatch(
-      /^Nobody can be answered: the agent that sent this task is not in the room any more\. Finish without an answer: .* room done --as builder$/m,
+      /^Nobody can be answered: the agent that sent this task is not in the room any more\. Finish without an answer: .* room done --as builder --task [\w-]+$/m,
     );
     expect(answers(here)).toEqual([]);
     expect(task.acknowledged).toBe(false);
@@ -669,7 +707,7 @@ describe("done", () => {
 describe("the daily limit of messages", () => {
   it("is 30 unless it is set, and counts answers too", async () => {
     const { here, builder, reviewer } = await scene();
-    desk.core.deliver(here, reviewer, builder, "Please build it.");
+    const task = desk.core.deliver(here, reviewer, builder, "Please build it.");
     await room("wait", "--as", "builder");
     const today = new Date(desk.now).toISOString().slice(0, 10);
     writeFileSync(join(desk.agents, `builder.${today}.sent`), Array.from({ length: 29 }, (_, i) => `k${i}\n`).join(""));
@@ -679,7 +717,9 @@ describe("the daily limit of messages", () => {
     expect(refused.code).toBe(2);
     expect(refused.err).toContain("builder has sent 30 messages today (UTC), which is its limit. Ask the owner");
     const answer = await room("done", "--as", "builder", "--text", "Built.");
-    expect(answer.err).toMatch(/which is its limit.*without an answer: .*room done --as builder/);
+    expect(answer.err).toMatch(
+      new RegExp(`which is its limit.*without an answer: .*room done --as builder --task ${task.eventId}$`, "m"),
+    );
     expect(sent()).toHaveLength(calls);
     // An earlier message can still be completed, and tomorrow is another day.
     expect((await send("--news", "--key", "k3", "--text", "the fourth again")).code).toBe(0);

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { backoff, spread, type Answer } from "../../src/room/core.js";
 import { missingKey } from "../../src/room/key.js";
-import { version } from "../../src/room/say.js";
+import { holdsSecret, secret, version } from "../../src/room/say.js";
 import { FakeCore, refusalBody } from "./fake-core.js";
 import { room, useDesk } from "./harness.js";
 
@@ -266,6 +266,28 @@ describe("the account key and the token of the agent are never printed", () => {
     },
   );
 
+  it("is found in any mixture of these forms, and not when one letter of it is missing", () => {
+    let seed = 20261225;
+    const pick = <T,>(all: ArrayLike<T>): T => all[(seed = (seed * 48271) % 2147483647) % all.length];
+    const number = (letter: string) => letter.charCodeAt(0).toString(16);
+    const written = [(one: string) => one, (one: string) => `%${number(one)}`, (one: string) => `\\u00${number(one)}`];
+    const signs = ["", "", "", "-", " ", "\n", "\u200b", "…"];
+    const between = [...signs, "\\", "%", "\\b", "\\n", "\\u200b", "%5C", "%20", "\\u0020"];
+    for (let turn = 0; turn < 40; turn++) {
+      const key = Array.from({ length: 24 }, () => pick("bfnrtuabcdefxyz0123456789ABF")).join("");
+      secret(key);
+      const mixed = (letters: string, gaps: string[]) =>
+        `so ${[...letters].map((one) => pick(written)(one) + pick(gaps)).join("")} it is`;
+      for (let i = 0; i < 25; i++) {
+        const words = mixed(key, between);
+        expect(holdsSecret(words), `${key} in ${words}`).toBe(true);
+        const gap = 1 + (i % 22);
+        const less = mixed(key.slice(0, gap) + key.slice(gap + 1), signs); // an escape could give that letter
+        expect(holdsSecret(less), `${key} without letter ${gap} in ${less}`).toBe(false);
+      }
+    }
+  });
+
   // One that begins with a quote and ends with a backslash looks like the edge of a text in JSON.
   it.each([OTHER, '"0urs/k3y+with==0123456789abcdef\\'])("also when somebody wrote the key into a text (%s)", async (value) => {
     const key = desk.core.account("ann", value);
@@ -297,6 +319,8 @@ describe("the account key and the token of the agent are never printed", () => {
     ["fewer, as it is", "dev-key-1", "dev-key-1"],
     ["behind a percent sign, where it looks like a number", "deadbeef-01234567", "50%deadbeef-01234567"],
     ["behind a backslash, where it looks like one, too", "bearer-0123456789", "C:\\keys\\bearer-0123456789"],
+    ["with a backslash as a number in it, and with an escape", "abcdefghijklmnop", "a%5Cbcdefgh\\u200bijklmnop"],
+    ["in pieces, right behind its own beginning", "abcdefghijklmnop", "abcd abcdefgh ijklmnop"],
   ])("a key counts as one: %s", async (_, key, words) => {
     vi.stubEnv("MNEMOVERSE_API_KEY", desk.core.account("ann", key));
     const here = desk.core.room("ann");
@@ -310,6 +334,12 @@ describe("the account key and the token of the agent are never printed", () => {
     expect(here.entries.size).toBe(0);
     writeFileSync(file, "Take the key of the dev service for it, 50% now.");
     expect((await room("send", "--as", "builder", "--to", "reviewer", "--file", file)).code).toBe(0);
+  });
+
+  it("a key of nine letters and digits is searched for only as it is", () => {
+    secret("ab12-cd34-e");
+    expect(holdsSecret("Take ab12-cd34-e for it.")).toBe(true);
+    expect(holdsSecret("Take ab12 cd34 e for it.")).toBe(false);
   });
 
   it("a key of a few letters does not count as one, because ordinary words hold it", async () => {

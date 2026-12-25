@@ -68,30 +68,43 @@ const visible = (text: string): string =>
   text.replace(/(?!\n)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, escapeUnits);
 
 /**
- * The letters and digits alone, also those that JSON or a URL writes as numbers.
- * Twice: a backslash in front of one of them can be an escape, or nothing at all.
+ * Whether the letters and digits of a value stand in the words one after the other, with nothing
+ * but signs and escapes in between. A letter can also be written as a number, %61 or \u0061. What
+ * can be read in two ways is read in both: \b is an escape, or a backslash in front of a b.
  */
-function bare(words: string): string[] {
-  const read = words.replace(/(?:%|\\u00)([0-9a-f]{2})/gi, (_, code: string) =>
-    String.fromCharCode(parseInt(code, 16)),
-  );
-  return [/\\u[0-9a-f]{4}|\\[bfnrt]|[^a-z0-9]/gi, /[^a-z0-9]/gi].map((rest) => read.replace(rest, ""));
+function spelled(value: string, words: string): boolean {
+  const letters = value.replace(/[^a-z0-9]/gi, "");
+  if (letters.length < 10) return false; // an example such as <key>: ordinary words hold so few
+  const places = new Map<string, bigint>(); // bit k: the letter number k of the value is this one
+  [...letters].forEach((letter, k) => places.set(letter, (places.get(letter) ?? 0n) | (1n << BigInt(k))));
+  const whole = 1n << BigInt(letters.length);
+  const canBegin = (sign: string): boolean => sign === letters[0] || sign === "%" || sign === "\\";
+  // What can have been read up to here, and up to each of the next six characters: bit k stands
+  // for the first k letters. Bit 0 is not kept, because a value can begin anywhere.
+  const read = [0n, 0n, 0n, 0n, 0n, 0n, 0n];
+  for (let i = 0; ; i++) {
+    if (read.every((some) => some === 0n)) while (i < words.length && !canBegin(words[i])) i++;
+    const before = read.shift() ?? 0n;
+    read.push(0n);
+    if (before & whole) return true;
+    if (i >= words.length) return false;
+    const after = (letter: string): bigint => ((before | 1n) & (places.get(letter) ?? 0n)) << 1n;
+    read[0] |= /[a-z0-9]/i.test(words[i]) ? after(words[i]) : before;
+    if (words[i] !== "%" && words[i] !== "\\") continue;
+    const [escape, code] =
+      /^(?:(?:%|\\u00)([0-9a-f]{2})|\\u[0-9a-f]{4}|\\[bfnrt])/i.exec(words.slice(i, i + 6)) ?? [];
+    if (escape) {
+      read[escape.length - 1] |= before | (code ? after(String.fromCharCode(parseInt(code, 16))) : 0n);
+    }
+  }
 }
 
 /**
  * Whether the key or a token is in the words, also broken up or written as
- * numbers. One in capitals, in base64 or without its first letters is not found.
- * An example such as <key> is no secret, and ordinary words hold its few letters.
+ * numbers. One in capitals, in base64, encoded twice or without its first letters is not found.
  */
-export function holdsSecret(words: string): boolean {
-  const spellings = bare(words);
-  // As it is, too: behind a % or a backslash its first letters look like a number.
-  return [...secrets].some(
-    (value) =>
-      words.includes(value) ||
-      bare(value).some((letters) => letters.length > 9 && spellings.some((one) => one.includes(letters))),
-  );
-}
+export const holdsSecret = (words: string): boolean =>
+  [...secrets].some((value) => words.includes(value) || spelled(value, words));
 
 /** Takes the key and the token out of the words, whoever wrote them. */
 function cleaned(words: string): string {
@@ -111,7 +124,7 @@ export function harmless(words: string): string {
 /** A sentence can carry words of Node as well, and they can quote a header. */
 export const tell = (sentence: string): void => terminal.write(2, `${visible(hidden(sentence))}\n`);
 
-const itself = createRequire(import.meta.url)("../../package.json") as {
+export const itself = createRequire(import.meta.url)("../../package.json") as {
   name: string;
   version: string;
 };

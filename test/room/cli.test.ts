@@ -283,7 +283,7 @@ it("the commands of the README work in their order", async () => {
   const task = await printed(3);
   expect(task).toMatchObject({ from: "builder", text: "Please review branch x." });
   // The files have the names that the commands themselves give them.
-  expect(task.next[0]).toContain(ends[6].command);
+  expect(task.next[0]).toContain(ends[6].command.replace(" --file", ` --task ${task.event} --file`));
   expect((await printed(2)).next[1]).toContain(ends[4].command.replace("--to reviewer", "--to <name>"));
   const text = `Answer to your task ${(await printed(4)).sent.slice(0, 8)}: Checked: green.`;
   expect(await printed(5)).toMatchObject({ from: "reviewer", text });

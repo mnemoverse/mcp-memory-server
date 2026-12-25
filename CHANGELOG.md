@@ -81,7 +81,8 @@ package sends the same requests as before.
     here from another computer, with the task that was not finished there, whoever
     sent it.
   - An answer begins with "Answer to your task" and the first eight characters of
-    the id that `room send` printed.
+    the id that `room send` printed. The command that comes with a task names it
+    with `--task`, so an answer that comes late never counts for the next task.
   - The text of a message comes from a file in UTF-8, `--file <path>`, or stands in
     the command, `--text '<text>'`. On Windows npx hands the command to cmd.exe,
     which can change the text or run a part of it as a command, so `--text` is

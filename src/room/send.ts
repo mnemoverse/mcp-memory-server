@@ -12,11 +12,12 @@ import {
   openSync,
   readFileSync,
   realpathSync,
+  type BigIntStats,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, relative, sep } from "node:path";
 import { CORE_LIMITS } from "../limits.js";
-import { acknowledge, agents, briefly, refusal, repeat, says, type Agent, type Patient } from "./core.js";
+import { acknowledge, agents, briefly, repeat, says, type Agent, type Patient } from "./core.js";
 import { close, waitAgain } from "./receive.js";
 import { codeOf, harmless, holdsSecret, print, ready, stop, tell, throughCmd } from "./say.js";
 import {
@@ -27,7 +28,6 @@ import {
   sendsADay,
   sentFile,
   triedToday,
-  wentOut,
   type Address,
 } from "./state.js";
 
@@ -57,19 +57,18 @@ function forSending(path: string): boolean {
   });
 }
 
-/**
- * Reads the file that was allowed. `null`: another one was put in its place since,
- * because what is open is not the file to which this path leads.
- */
-function readAllowed(path: string): Buffer | null {
+/** Not by the number of the device: some versions of Node for Windows give two for one. */
+const identity = ({ ino, birthtimeNs }: BigIntStats): string => `${ino} ${birthtimeNs}`;
+
+/** `null`: the file was looked at, and another one was there when it was opened. */
+function readAllowed(file: string): Buffer | null | undefined {
+  const path = real(file);
+  const seen = identity(lstatSync(path, { bigint: true }));
+  if (!forSending(path)) return undefined;
   const fd = openSync(path, "r");
   try {
-    if (real(path) !== path) return null;
-    // Not by the number of the device: some versions of Node for Windows give two for one.
-    const [open, there] = [fstatSync(fd, { bigint: true }), lstatSync(path, { bigint: true })].map(
-      ({ ino, birthtimeNs }) => `${ino} ${birthtimeNs}`,
-    );
-    return open === there ? readFileSync(fd) : null;
+    const same = identity(fstatSync(fd, { bigint: true })) === seen && real(path) === path;
+    return same ? readFileSync(fd) : null;
   } finally {
     closeSync(fd);
   }
@@ -79,8 +78,7 @@ function readAllowed(path: string): Buffer | null {
 function readText(file: string): string {
   let bytes: Buffer | null | undefined;
   try {
-    const path = real(file);
-    if (forSending(path)) bytes = readAllowed(path);
+    bytes = readAllowed(file);
   } catch (error) {
     stop(`The file ${harmless(file)} cannot be read (${codeOf(error)}).`);
   }
@@ -162,7 +160,7 @@ function count(handle: string, key: string): void {
     stop(
       `${handle} has sent ${most} messages today (UTC), which is its limit. Ask the owner before sending more.` +
         (key.startsWith("reply-")
-          ? ` To finish the task without an answer: ${ready("done", "--as", handle)}`
+          ? ` To finish the task without an answer: ${ready("done", "--as", handle, "--task", key.slice(6))}`
           : ""),
     );
   }
@@ -202,21 +200,19 @@ async function post(
         "send it in other words.",
     );
   allowed();
-  // Before the call: the answer can reach a wait that runs before the receipt is here,
-  // and by then the wake for it has to be there.
-  const earlier = wentOut(state.handle).has(key);
+  // Before the call: the answer can reach a wait that runs before the receipt is here, and by
+  // then the wake for it has to be there. A refusal takes nothing back, because an earlier try
+  // may have gone out all the same. One wake too many is better than an answer nobody sees.
   keep(state.handle, `=${key}`);
   const path = `/memory/rooms/${state.room}/dispatches`;
   const sent = await repeat<{ dispatch_id: string }>("POST", path, {
     has: "dispatch_id",
     token: state.agent_token,
     body: { entry_id: entry, intent, recipient_ids: [to.agent_id], idempotency_key: key },
-    expect: () => true,
+    expect: says("Idempotency key"),
     patient,
   });
   if (sent.status !== 200) {
-    if (!earlier) keep(state.handle, `!${key}`);
-    if (!says("Idempotency key")(sent)) stop(refusal(sent, path));
     if (key.startsWith("reply-")) return { sent: "earlier, with another text", to: to.handle, kind: intent };
     stop(
       "This key belongs to an earlier message with another text, recipient or kind. That one was " +
@@ -273,7 +269,7 @@ export async function send(options: SendOptions): Promise<void> {
   });
 }
 
-export const done = (options: Text & { as: string }): Promise<void> =>
+export const done = (options: Text & { as: string; task?: string }): Promise<void> =>
   hold(options.as, async (state) => {
     const { as } = options;
     if (!state.open?.shown) {
@@ -282,6 +278,12 @@ export const done = (options: Text & { as: string }): Promise<void> =>
       );
     }
     const { event, dispatch, from, sender } = state.open;
+    if (options.task !== undefined && options.task !== event) {
+      stop(
+        `Another task is open now, ${event}, and an answer to ${harmless(options.task)} is not one to it. ` +
+          `Nothing was sent. See what is open: ${ready("check", "--as", as)}`,
+      );
+    }
     let reply: object | null = null;
     if (options.text !== undefined || options.file !== undefined) {
       const text = textOf(options, dispatch && answerTo(dispatch));
@@ -292,7 +294,7 @@ export const done = (options: Text & { as: string }): Promise<void> =>
         ) ??
         stop(
           "Nobody can be answered: the agent that sent this task is not in the room any more. " +
-            `Finish without an answer: ${ready("done", "--as", as)}`,
+            `Finish without an answer: ${ready("done", "--as", as, "--task", event)}`,
         );
       reply = await post(state, to, "inform", text, `reply-${event}`);
     }

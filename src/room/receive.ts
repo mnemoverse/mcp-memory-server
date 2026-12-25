@@ -31,6 +31,7 @@ import {
   pause,
   save,
   shareOfOthers,
+  stillAlone,
   wakesADay,
   wokenToday,
   type Address,
@@ -99,11 +100,11 @@ export function waitAgain(state: Address): string {
 }
 
 /** One way on every system, and one that no quote or apostrophe in the answer can break. */
-function finish({ handle }: Address): string {
+function finish({ handle }: Address, event: string): string {
   const answer = fileFor("answer", handle);
   return (
     `When the task is finished, write the answer to ${answer} in this folder, in UTF-8, and send it: ` +
-    ready("done", "--as", handle, "--file", answer)
+    ready("done", "--as", handle, "--task", event, "--file", answer)
   );
 }
 
@@ -161,7 +162,7 @@ function message(
     ...(again && { again }),
     ...besides,
     text: letter.text,
-    next: [...(kind === "request" ? [finish(state)] : []), waitAgain(state)],
+    next: [...(kind === "request" ? [finish(state, event)] : []), waitAgain(state)],
   };
 }
 
@@ -463,6 +464,7 @@ async function settle(state: Address, patient: Patient, letter?: Letter): Promis
   const gone = (): object => closed("It no longer exists in the room.");
   for (const patience = patient(); ; ) {
     allowed();
+    stillAlone(state.handle); // a start cannot be taken back
     const start = await attempt<{ event_id: string }>("POST", at, {
       has: "event_id",
       token,

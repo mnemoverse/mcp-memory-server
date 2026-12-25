@@ -17,6 +17,7 @@ const OPTIONS = {
   text,
   file: text,
   key: text,
+  task: text,
   reclaim: flag,
   news: flag,
   discard: flag,
@@ -33,7 +34,7 @@ const COMMANDS: Record<string, { takes: string[]; run: (values: Values) => Promi
   join: { takes: ["as", "room", "accept", "reclaim"], run: join },
   wait: { takes: ["as"], run: ({ as }) => wait(as) },
   check: { takes: ["as"], run: ({ as }) => check(as) },
-  done: { takes: ["as", "text", "file"], run: done },
+  done: { takes: ["as", "text", "file", "task"], run: done },
   send: { takes: ["as", "to", "text", "file", "key", "news"], run: send },
   who: { takes: ["as"], run: ({ as }) => who(as) },
   leave: { takes: ["as", "discard"], run: leave },
@@ -57,6 +58,7 @@ chat of the other, which was asleep, continues with it.
   done  --as <name>                finish the task
         --file <path>              and answer with the text in that file
         --text '<answer>'          or with a short text in the command
+        --task <event>             only if this is still the task that is open
   send  --as <name> --to <name>    give a task to another agent
         --file <path>              the task, as the text in a file
         --text '<task>'            or as a short text in the command

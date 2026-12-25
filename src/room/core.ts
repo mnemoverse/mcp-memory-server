@@ -5,10 +5,11 @@
 import { KEYS_URL, refusedRedirect } from "../errors.js";
 import { clock } from "./clock.js";
 import { connection } from "./key.js";
-import { harmless, ready, secret, stop, tell, version } from "./say.js";
+import { harmless, itself, ready, secret, stop, tell } from "./say.js";
 import { pause, type Address } from "./state.js";
 
-const USER_AGENT = `mnemoverse-mcp-memory-server/${version} (@mnemoverse/mcp-memory-server; room)`;
+const PRODUCT = itself.name.replace("@", "").replace("/", "-");
+const USER_AGENT = `${PRODUCT}/${itself.version} (${itself.name}; room)`;
 
 /** The parts of a refusal that this program reads. */
 interface Refusal {

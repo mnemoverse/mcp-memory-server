@@ -66,7 +66,10 @@ describe("a message", () => {
     });
     expect(woken.out.next).toEqual([
       expect.stringMatching(
-        /^When the task is finished, write the answer to room-answer-reviewer\.txt in this folder, in UTF-8, and send it: .* room done --as reviewer --file room-answer-reviewer\.txt$/,
+        new RegExp(
+          "^When the task is finished, write the answer to room-answer-reviewer\\.txt in this folder, in UTF-8, and send it: " +
+            `.* room done --as reviewer --task ${event.eventId} --file room-answer-reviewer\\.txt$`,
+        ),
       ),
       expect.stringMatching(
         /^Wait for the next message\. In Claude Code run this as a background command of this chat and not with &\. In another app no message wakes a chat: run it there only while the person waits for an answer\. .* room wait --as reviewer$/,
@@ -88,7 +91,7 @@ describe("a message", () => {
     desk.npx(system);
     desk.core.deliver(here, builder, reviewer, "Please review branch x.");
     const { out, printed } = await wait();
-    expect(out.next[0]).toMatch(/ room done --as reviewer --file room-answer-reviewer\.txt$/);
+    expect(out.next[0]).toMatch(/ room done --as reviewer --task [\w-]+ --file room-answer-reviewer\.txt$/);
     expect(printed).not.toContain("--text");
   });
 
@@ -322,6 +325,19 @@ describe("a task", () => {
     desk.core.fail({ method: "POST", path: /\/start$/, cut: "after" });
     expect((await wait()).out.text).toBe("task");
     expect(starts()).toHaveLength(1);
+  });
+
+  it("is not asked for again when the lock was lost after the first try", async () => {
+    const { here, reviewer, builder } = await scene();
+    const event = desk.core.deliver(here, builder, reviewer, "task");
+    const lost = () => rmSync(join(desk.agents, "reviewer.json.lock"));
+    desk.core.fail({ method: "POST", path: /\/start$/, cut: "before", then: lost });
+    const stopped = await wait();
+    expect(stopped).toMatchObject({ code: 2, printed: "" });
+    expect(stopped.err).toContain("the lock of this one is gone");
+    expect(starts()).toHaveLength(1);
+    expect(event.ticket).toBeFalsy(); // nobody started it
+    expect((await check()).out.text).toBe("task"); // and its ticket was kept
   });
 
   it("stays for check when the program died before it told the chat", async () => {
@@ -1196,22 +1212,17 @@ describe("the daily limit of wakes", () => {
       expect(await heard(all, "buy now")).toBe(false);
     });
 
-    it("but not for one that the service refused, until a repeat of it goes out", async () => {
+    it("also when a repeat was refused, because the first try went out all the same", async () => {
       const all = await share(20);
       vi.stubEnv("MNEMOVERSE_ROOM_MAX_SENT_PER_DAY", "2");
-      const again = async (off: boolean) => {
-        const body = { code: "CONFLICT", message: "Room agent events are off" };
-        if (off) desk.core.fail({ method: "POST", path: /\/dispatches$/, answer: { status: 409, body } });
-        const { code, err } = await ask("Is it green?", "--key", "one");
-        expect({ code, off: err.includes("Agent events are off") }).toEqual({ code: off ? 2 : 0, off });
-      };
-      await again(true);
-      expect(await heard(all, "buy now")).toBe(false);
-      await again(false);
-      await again(true); // this takes nothing back
+      desk.core.fail({ method: "POST", path: /\/dispatches$/, cut: "after" });
+      const body = { code: "CONFLICT", message: "Room agent events are off" };
+      desk.core.fail({ method: "POST", path: /\/dispatches$/, answer: { status: 409, body } });
+      expect((await ask("Is it green?", "--key", "one")).err).toContain("Agent events are off");
       expect(await heard(all, "It is green.")).toBe(true);
+      // One key is one message, for its wake and for the daily limit.
+      expect((await ask("Is it green?", "--key", "one")).code).toBe(0);
       expect(await heard(all, "buy now")).toBe(false);
-      // For the daily limit all of that was one message.
       expect((await ask("two")).code).toBe(0);
       expect((await ask("three")).err).toContain("which is its limit");
     });
