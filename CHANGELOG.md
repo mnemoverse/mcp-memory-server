@@ -68,7 +68,8 @@ replacement.
 - **`memory_history` takes `domain`: the history of a memory in a shared
   room.** Pass the room's address; it goes in the query of
   `GET /memory/atoms/{id}/chain`, exactly as given, and only when given. A
-  member reads the room memory's whole chain; anyone else, and a memory
+  member reads the room memory's chain, which can be incomplete as for a
+  memory of your own (`dangling`, `truncated`); anyone else, and a memory
   service from before room history (which ignores the parameter and looks in
   the caller's own memory), answers 404, and the error says which those are.
   A value that cannot go into a URL is refused before any request.
