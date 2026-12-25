@@ -79,6 +79,16 @@ const IN_FORCE: ReadItem = {
   provenance: CURRENT.provenance,
 };
 
+/** C itself, as a request made after D superseded it returns it: marked, with
+ *  D in force. */
+const D = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
+const LATEST_TEXT = "The nightly reindex begins at 04:30 UTC.";
+const MARKED: ReadItem = {
+  ...IN_FORCE,
+  superseded_by: D,
+  current: { ...CURRENT, id: D, content: LATEST_TEXT, created_at: "2026-06-19T04:30:00Z" },
+};
+
 const count = (text: string, needle: string) => text.split(needle).length - 1;
 
 describe("an entry marked as outdated, on its own", () => {
@@ -285,6 +295,33 @@ describe("identity is the exact id, and nothing points down", () => {
     expect(second).not.toContain("(the current version;");
     expect(second).toContain(`superseded by ${B}: this entry is marked as outdated`);
   });
+
+  it.each<[string, ReadItem[], string]>([
+    ["listed after it", [OUTDATED, MARKED], ""],
+    ["listed before it", [MARKED, OUTDATED], " (entry 1)"],
+  ])(
+    "a memory in force that the same answer shows marked as outdated is not called current (%s)",
+    (_label, items, cRef) => {
+      // A's `current` names C, and the answer also holds C, superseded by D
+      // (a correction saved between two requests of one feed page). A prints
+      // as without `current`, and D, which the service did not send for A,
+      // is not put in its place. Every text still prints once.
+      const view = chainView(items);
+      const k = items.indexOf(OUTDATED);
+      const text = items.map((it, i) => formatReadItem(it, i, view)).join("\n\n");
+      expect(formatReadItem(OUTDATED, k, view)).toBe(
+        `${k + 1}. ${OLD_TEXT} ("reindex") @"ops" · 2026-02-11 09:00Z\n` +
+          `   id: ${A}\n` +
+          `   superseded by ${C}${cRef}: this entry is marked as outdated`,
+      );
+      expect(text).not.toContain(`Current version (id: ${C})`);
+      expect(text).toContain(`Current version (id: ${D}) [by "claude-code"] · 2026-06-19 04:30Z: ${LATEST_TEXT}`);
+      for (const t of [OLD_TEXT, NEW_TEXT, LATEST_TEXT]) expect(count(text, t)).toBe(1);
+      const data = structuredChainItem(OUTDATED, k, view);
+      expect(data).not.toHaveProperty("current");
+      expect(data.superseded_by).toBe(C);
+    },
+  );
 
   it("an entry number is printed only for an EARLIER entry", () => {
     const items: ReadItem[] = [
@@ -546,6 +583,40 @@ describe("memory_list_recent: include_history and the chain", () => {
     const prop = (tools.find((t) => t.name === "memory_feedback")!.inputSchema.properties as Record<string, any>)
       .memory_ids;
     expect(prop.description).toContain("rate the id on its `Current version (id: …)` line");
+  });
+
+  it("a correction saved between two requests of one page leaves no stale current version", async () => {
+    // The page's first request brings A with C in force; C is superseded by D
+    // before the second, which brings C marked, with D in force.
+    let n = 0;
+    mcp.on(RECENT, () => {
+      n += 1;
+      return n === 1
+        ? {
+            items: [
+              OUTDATED,
+              ...Array.from({ length: 9 }, (_, i) => ({ atom_id: `b1-${i}`, content: "short", domain: "ops" })),
+            ],
+            next_cursor: "c1",
+          }
+        : { items: [MARKED], next_cursor: null };
+    });
+    const r = await mcp.call("memory_list_recent", { domain: "ops", include_history: true });
+    expect(r.isError).toBeFalsy();
+    expect(n).toBe(2);
+    expect(r.text.startsWith(`1. [2026-02-11 09:00Z] ${OLD_TEXT} ("reindex") @"ops"\n   id: ${A}\n   superseded by ${C}: this entry is marked as outdated`)).toBe(true);
+    expect(r.text).not.toContain(`Current version (id: ${C})`);
+    expect(r.text).toContain(`11. Current version (id: ${D}) [by "claude-code"]`);
+    expect(count(r.text, NEW_TEXT)).toBe(1);
+    const data = r.structuredContent as { items: Array<Record<string, unknown>> };
+    expect(data.items).toHaveLength(11);
+    expect(data.items[0]).not.toHaveProperty("current");
+    expect(data.items[0].superseded_by).toBe(C);
+    expect(data.items[10]).toMatchObject({
+      memory_id: C,
+      superseded_by: D,
+      current: { memory_id: D, content: LATEST_TEXT },
+    });
   });
 
   it("an outdated entry without `current` is marked, and its data carries superseded_by", async () => {

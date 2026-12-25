@@ -418,7 +418,9 @@ export function formatReadItem(item: ReadItem, index: number, view?: ChainView):
  *
  * Without `current` (an older service, the deployment's switch off, a filter
  * that leaves the memory in force out) the entry prints as it always did,
- * marked `superseded by <id>` under its id.
+ * marked `superseded by <id>` under its id. So does an entry whose `current`
+ * names a memory that the same answer shows marked as outdated
+ * ({@link chainView}).
  * ========================================================================= */
 
 /** Longest id printed back from the service; ids are opaque strings here
@@ -526,9 +528,18 @@ export interface ChainView {
 
 export function chainView(items: readonly (ReadItem | RecentItem)[]): ChainView {
   const entryOf = new Map<string, number>();
+  // The exact ids this answer itself shows marked as outdated. A feed page is
+  // assembled from several requests, so a correction written between two of
+  // them can leave an earlier entry's `current` naming a memory that a later
+  // entry shows superseded (core's lookup can race the same way inside one
+  // answer). Such a `current` is not printed as the memory in force: the
+  // entry prints as it does without one, and no successor the service did
+  // not send for that entry is put in its place. Every text still prints.
+  const outdated = new Set<string>();
   items.forEach((it, i) => {
     const id = wireId(it?.atom_id);
     if (id !== undefined && !entryOf.has(id)) entryOf.set(id, i + 1);
+    if (id !== undefined && wireId(it?.superseded_by) !== undefined) outdated.add(id);
   });
   // Where each memory's text stands so far: the entry that printed it as a
   // memory in force, and the entry that printed it as its own text.
@@ -545,7 +556,8 @@ export function chainView(items: readonly (ReadItem | RecentItem)[]): ChainView 
     const live = wireId(it?.superseded_by) === undefined;
     textAt.push(own !== undefined && live ? asCurrentAt.get(own) : undefined);
     // The memory in force comes first in the entry, so it is placed first.
-    const rev = usableCurrent(it);
+    const named = usableCurrent(it);
+    const rev = named !== undefined && !outdated.has(named.id) ? named : undefined;
     if (rev === undefined) {
       current.push(undefined);
     } else {

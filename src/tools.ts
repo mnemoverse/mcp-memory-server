@@ -581,7 +581,7 @@ const CHAIN_ITEM_OUTPUT = {
     })
     .optional()
     .describe(
-      "The current version: the memory in force at the end of this memory's chain. After several corrections it is the last one, while superseded_by names the next. Present only next to superseded_by, and only when the memory service sends it; absent when no memory is in force, or when the request's own filters leave it out.",
+      "The current version: the memory in force at the end of this memory's chain. After several corrections it is the last one, while superseded_by names the next. Present only next to superseded_by, and only when the memory service sends it; absent when no memory is in force, when the request's own filters leave it out, or when this answer shows that memory itself marked as outdated (a correction saved while the answer was being put together).",
     ),
   supersedes: z
     .array(z.string())
