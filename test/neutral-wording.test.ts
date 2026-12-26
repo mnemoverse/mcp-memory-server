@@ -7,7 +7,8 @@
  * Every host is served the same texts (owner, 2026-12-25), so the statement is
  * held here, where they are written, over everything tools/list carries:
  * titles, descriptions, and every input and output field at any depth, in both
- * wordings of `serverNoun`.
+ * wordings of `serverNoun`. A title is a label and names an action ("Store
+ * Memory"), so only the rule on orders is left to the descriptions.
  *
  * This file refuses a FORM of words and pins no fact; the facts are pinned in
  * test/descriptions.test.ts and in each tool's own file. Saying when a tool
@@ -60,22 +61,30 @@ function children(node: Json, path: string): Array<[string, Json]> {
   return found;
 }
 
-function textsOf(node: Json | undefined, path = ""): Array<[string, string]> {
+type Key = "title" | "description";
+
+function textsOf(key: Key, node: Json | undefined, path = ""): Array<[string, string]> {
   if (node === undefined) return [];
-  const own: Array<[string, string]> = typeof node.description === "string" ? [[path, node.description]] : [];
-  return [...own, ...children(node, path).flatMap(([at, child]) => textsOf(child, at))];
+  const text = node[key];
+  const own: Array<[string, string]> = typeof text === "string" ? [[path, text]] : [];
+  return [...own, ...children(node, path).flatMap(([at, child]) => textsOf(key, child, at))];
 }
 
-/** Every description a model can read, labelled by its place. */
-function descriptions(): Array<[string, string]> {
-  return served.flatMap(({ noun, tools }) =>
-    tools.flatMap((tool): Array<[string, string]> => [
-      [`${tool.name} (${noun})`, tool.description ?? ""],
-      ...textsOf(tool.inputSchema as Json).map(([at, text]): [string, string] => [`${tool.name} input ${at} (${noun})`, text]),
-      ...textsOf(tool.outputSchema as Json | undefined).map(([at, text]): [string, string] => [`${tool.name} output ${at} (${noun})`, text]),
-    ]),
-  );
+/** One tool's titles, or its descriptions, wherever tools/list carries them, labelled by their place. */
+function toolTexts(key: Key, tool: Tool, noun: string): Array<[string, string]> {
+  const own = [tool[key], key === "title" ? tool.annotations?.title : undefined];
+  return [
+    ...own.flatMap((text): Array<[string, string]> => (text === undefined ? [] : [[`${tool.name} ${key} (${noun})`, text]])),
+    ...textsOf(key, tool.inputSchema as Json).map(([at, text]): [string, string] => [`${tool.name} input ${at} ${key} (${noun})`, text]),
+    ...textsOf(key, tool.outputSchema as Json | undefined).map(([at, text]): [string, string] => [`${tool.name} output ${at} ${key} (${noun})`, text]),
+  ];
 }
+
+const allOf = (key: Key): Array<[string, string]> =>
+  served.flatMap(({ noun, tools }) => tools.flatMap((tool) => toolTexts(key, tool, noun)));
+const descriptions = () => allOf("description");
+/** Everything a model can read in tools/list. */
+const texts = () => [...allOf("title"), ...descriptions()];
 
 /** A clause that opens with a bare verb: "Use", but not "Read-only", nor "never the value". */
 const ORDER =
@@ -93,20 +102,26 @@ const HIDDEN: Array<[RegExp, string]> = [
 describe("the tool texts only describe", () => {
   it("covers all twelve tools, their fields included, in both wordings", () => {
     for (const { tools } of served) expect(tools).toHaveLength(12);
-    const places = descriptions().map(([place]) => place);
-    expect(places).toContain("memory_read input include_history (this server)");
-    expect(places).toContain("memory_read output rooms_not_searched.rooms[].address (this connector)");
+    const places = texts().map(([place]) => place);
+    expect(places).toContain("memory_read input include_history description (this server)");
+    expect(places).toContain("memory_read output rooms_not_searched.rooms[].address description (this connector)");
     expect(places.length).toBeGreaterThan(150);
+    for (const { noun, tools } of served) {
+      for (const { name } of tools) {
+        expect(places).toContain(`${name} title (${noun})`);
+        expect(places).toContain(`${name} description (${noun})`);
+      }
+    }
   });
 
   it("no text names a tool", () => {
     const names = served[0].tools.map((tool) => tool.name);
-    for (const [place, text] of descriptions()) {
+    for (const [place, text] of texts()) {
       for (const name of names) expect(text, place).not.toMatch(new RegExp(`\\b${name}\\b`));
     }
   });
 
-  it("no text gives an order", () => {
+  it("no description gives an order", () => {
     for (const [place, text] of descriptions()) {
       expect(text, place).not.toMatch(ORDER);
       expect(text, place).not.toMatch(PRESSURE);
@@ -114,7 +129,7 @@ describe("the tool texts only describe", () => {
   });
 
   it("no text hides anything", () => {
-    for (const [place, text] of descriptions()) {
+    for (const [place, text] of texts()) {
       for (const [hidden, what] of HIDDEN) expect(text, `${place}: ${what}`).not.toMatch(hidden);
       expect(text.normalize("NFC"), place).toBe(text);
     }
