@@ -879,7 +879,7 @@ export function registerMemoryTools(
             "The memory_id values of memories that this write corrects, once they are known to be outdated or wrong. " +
               "They are marked as outdated (superseded) and stay readable: nothing is deleted. " +
               "In a shared room any member who can write there can mark any of its memories; a memory service that has not switched this on for the room refuses the write and stores nothing. " +
-              "A mistaken mark is undone by another write: the text that stands, with the current version's id here. " +
+              "A mistaken mark is undone by another write: the text that stands, with the current version's id here, and its text says why the mark was a mistake. " +
               "1 to 32 distinct ids.",
           ),
         occurred_at: z

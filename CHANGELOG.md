@@ -86,7 +86,7 @@ replacement.
   refuses the write and stores nothing. The description also says that the
   marked memories stay readable and how a mistaken mark is undone (another
   write: the text that stands, with the current version's id in
-  `supersedes`).
+  `supersedes`, and its text says why the mark was a mistake).
 - **The 400 for `supersedes` in a room** now says that the service has not
   switched it on for this room (true of a service from before it as well) and
   that the correction can be written without `supersedes`. It used to say that

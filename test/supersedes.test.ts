@@ -89,7 +89,7 @@ describe("memory_write: the supersedes parameter in tools/list", () => {
       "In a shared room any member who can write there can mark any of its memories; a memory service that has not switched this on for the room refuses the write and stores nothing.",
     );
     expect(prop.description).toContain(
-      "A mistaken mark is undone by another write: the text that stands, with the current version's id here.",
+      "A mistaken mark is undone by another write: the text that stands, with the current version's id here, and its text says why the mark was a mistake.",
     );
     expect(prop.items).toMatchObject({ type: "string", minLength: 1 });
     expect(prop.items).not.toHaveProperty("format");
