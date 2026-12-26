@@ -117,8 +117,8 @@ describe("every bounded field carries core's limit", () => {
   // (src/requests.ts), so the engine's own default never applies. A first
   // draft of this slice "fixed" the description to the contract's 10 and made
   // it false; Copilot caught it. The number the caller sees must be the one
-  // that goes on the wire, and the contract's default is recorded next to it
-  // as the engine's, not as ours.
+  // that goes on the wire. The engine's default is never the one that applies
+  // here, so the description does not mention it (since 2026-12-26).
   it("states the default this server actually sends, not the engine's", async () => {
     const { tools } = await mcp.client.listTools();
     const description = (
@@ -127,8 +127,9 @@ describe("every bounded field carries core's limit", () => {
         { description?: string }
       >
     ).top_k.description;
-    expect(description).toContain("default: 5");
-    expect(description).toContain(`the engine's own default of ${CORE_LIMITS.readTopK.default}`);
+    expect(description).toContain(`default ${readRequestBody({ query: "q" }).top_k}`);
+    expect(CORE_LIMITS.readTopK.default).not.toBe(readRequestBody({ query: "q" }).top_k);
+    expect(description).not.toContain(`default ${CORE_LIMITS.readTopK.default}`);
   });
 
   it("and sends exactly that when the caller omits top_k", () => {

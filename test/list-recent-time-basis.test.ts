@@ -47,9 +47,9 @@ describe("what a model is shown", () => {
   it("the tool description fits in 1,024 characters", async () => {
     const tool = await listedTool();
     expect(tool.description!.length).toBeLessThanOrEqual(1024);
-    // The novelty-watermark advice is in the description itself, not only in
-    // the `since` parameter, so the two cannot disagree.
-    expect(tool.description).toContain("with time_basis: 'added'");
+    // What gives "new since the last look" is in the description itself, not
+    // only in the `since` parameter, so the two cannot disagree.
+    expect(tool.description).toContain("time_basis 'added' gives what is new since then");
   });
 
   it("time_basis is an optional enum of exactly event and added", async () => {

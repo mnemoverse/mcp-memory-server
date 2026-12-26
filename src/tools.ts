@@ -583,7 +583,7 @@ const ROOM_ROW_OUTPUT = {
   name: z.string().optional().describe("The room name."),
   address: z
     .string()
-    .describe("Domain address (xroom:<id>); pass as `domain` on read/write."),
+    .describe("Domain address (xroom:<id>): the `domain` value of this room."),
   role: z.string().describe("'owner' or 'member'."),
   scope: z.string().optional().describe("'read' or 'read_write'."),
   archived: z.boolean().describe("True if archived (owned rooms only)."),
@@ -815,14 +815,19 @@ export function registerMemoryTools(
     "memory_write",
     {
       description:
-        "Store a long-term memory that persists across sessions and across every AI tool the user has connected to Mnemoverse. Suited to durable information: a stated preference, a decision, a fact about people, roles or project setup, a lesson learned; transient chatter that only matters this turn does not belong here. Never store passwords, API keys, payment data, MFA codes, government IDs, or health records. Behavior: the result says whether the memory was stored. The hosted service refuses a write as a duplicate only when its exact text is already saved in the same domain, and then names that memory. Write `content` as a self-contained statement that still makes sense when recalled out of context. To correct a memory you have checked is outdated, pass its memory_id in supersedes.",
+        "Stores a long-term memory that persists across sessions and across every AI tool the user has connected to Mnemoverse. " +
+          "Suited to durable information: a stated preference, a decision, a fact about people, roles or project setup, a lesson learned; transient chatter that only matters this turn does not belong here. " +
+          "Not for passwords, API keys, payment data, MFA codes, government IDs, or health records. " +
+          "The result says whether the memory was stored. " +
+          "The hosted service refuses a write as a duplicate only when its exact text is already saved in the same domain, and then names that memory. " +
+          "A correction is a new memory: with `supersedes` the earlier one is marked as replaced and kept as history, without it both stay as they are.",
       inputSchema: {
         content: z
           .string()
           .min(CORE_LIMITS.writeContent.minLength)
           .max(CORE_LIMITS.writeContent.maxLength)
           .describe(
-            "The memory to store as a self-contained statement, e.g. 'User prefers TypeScript strict mode' or 'Decided to deploy the API on Cloudflare Workers (2026-06)'.",
+            "The memory to store: a self-contained statement that still makes sense when recalled out of context, e.g. 'User prefers TypeScript strict mode' or 'Decided to deploy the API on Cloudflare Workers (2026-06)'.",
           ),
         concepts: z
           .array(z.string())
@@ -840,12 +845,9 @@ export function registerMemoryTools(
           .max(CORE_LIMITS.domain.maxLength)
           .optional()
           .describe(
-            "Namespace to organize memories (e.g. 'engineering', 'user:alice', 'project:acme')." +
-              " Matched byte-for-byte — a leading space, a different case, or an invisible" +
-              " character opens a SEPARATE, permanent store, so reuse an exact name from" +
-              " memory_stats rather than retyping one. To write into a shared room, pass its" +
-              " address here instead (e.g. 'xroom:room_01ABC'). Find room addresses with" +
-              " memory_list_rooms.",
+            "Namespace to organize memories (e.g. 'engineering', 'user:alice', 'project:acme'); a project the user already saves to may have one. " +
+              "Matched byte-for-byte: a leading space, a different case, or an invisible character opens a SEPARATE, permanent store, so an existing domain needs its exact spelling, as the list of the user's domains shows it. " +
+              "A memory saved without one goes to 'general'. A shared room is written to by its address (e.g. 'xroom:room_01ABC').",
           ),
         supersedes: z
           // Opaque strings, not UUIDs (OD-7, owner, 2026-09-22: see
@@ -859,10 +861,9 @@ export function registerMemoryTools(
           )
           .optional()
           .describe(
-            "Pass the memory_id values of memories this write corrects or replaces." +
-              " Use only for memories you have checked are outdated or wrong; the" +
-              " replaced memories stay recoverable with include_history. Not supported" +
-              " in shared rooms (xroom: domains). 1 to 32 distinct ids.",
+            "The memory_id values of memories that this write corrects or replaces, once they are known to be outdated or wrong. " +
+              "They are marked as replaced and stay readable as history. " +
+              "Not supported in shared rooms (xroom: domains). 1 to 32 distinct ids.",
           ),
         occurred_at: z
           .string()
@@ -874,13 +875,11 @@ export function registerMemoryTools(
           })
           .optional()
           .describe(
-            "When a one-time event happened, as a full ISO-8601 date or instant" +
-              " (no offset = UTC). Pass it only when you know the exact day: 'met Ada" +
-              " on 4 November 2026' -> '2026-11-04'. For an event earlier today, pass" +
-              " it only with a stated time. Omit it when only a month or year is" +
-              " known, for a fact that is still true ('at Acme since 2019'), and for" +
-              " plans (a future value is refused): put those dates in `content`. Reads" +
-              " can order and filter by it, and it cannot be changed later.",
+            "When a one-time event happened, as a full ISO-8601 date or instant (no offset = UTC), for an event whose exact day is known: 'met Ada on 4 November 2026' -> '2026-11-04'. " +
+              "A date without a time is read as 00:00 UTC, so an event of the current day is exact only with its time. " +
+              "Not for a date known only by its month or year, for a fact that is still true ('at Acme since 2019'), or for plans: those dates belong in `content`. " +
+              "A value in the future, or before 1970, is refused. " +
+              "Reads can order and filter by it, and it cannot be changed later.",
           ),
       },
       // Copied from the connector's `memoryWriteOutput` (mnemoverse-mcp-remote,
@@ -1198,7 +1197,12 @@ export function registerMemoryTools(
     "memory_read",
     {
       description:
-        "Search long-term memory for user preferences, past decisions, project setup, people, or earlier context. The memory persists across sessions and across every AI tool the user has connected. It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. Returns matches ranked by relevance (or newest-first with order_by: 'recency'); each result carries an id; after the answer, memory_feedback takes these ids to record which memories helped. A correction is a fresh memory_write. Without supersedes it is stored alongside the earlier memory, which stays as it was; with supersedes, the earlier memory is marked replaced, is hidden from reads when the account hides replaced memories, and include_history returns it; memory_history shows the revisions of one memory. No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API or with help from support.",
+        "Searches long-term memory for user preferences, past decisions, project setup, people, or earlier context. " +
+          "The memory persists across sessions and across every AI tool the user has connected. " +
+          "It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. " +
+          "Returns matches ranked by relevance (or newest-first with order_by: 'recency'), each with its id. " +
+          "A corrected memory can come back in its earlier wording too: a replaced version is marked as such, and is left out when the account hides replaced memories, unless include_history is set. " +
+          "No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API.",
       inputSchema: {
         query: z
           .string()
@@ -1214,34 +1218,32 @@ export function registerMemoryTools(
           .max(CORE_LIMITS.readTopK.maximum)
           .optional()
           .describe(
-            `Requested number of results (default: 5, what ${serverNoun} asks for when you omit it; the engine's own default of 10 never applies, because the field is always sent). ⚠️ Not a hard cap: association expansion can return MORE than this, and the relevance floor can return fewer — raising it does not reliably widen the result set. For a complete, exactly-bounded listing use memory_list_recent instead.`,
+            "Requested number of results (default 5). " +
+              "Not a hard cap: association expansion can return MORE than this, and the relevance floor can return fewer, so a higher value does not reliably widen the result set. " +
+              "The result is a ranked selection, not a complete listing.",
           ),
         domain: z
           .string()
           .optional()
           .describe(
-            "Restrict the search to one domain namespace (e.g. 'project:acme'). Omitting it searches your OWN domains — it does NOT include shared rooms, which are separate stores: to search a room, pass its address here (e.g. 'xroom:room_01ABC'). Find room addresses with memory_list_rooms, or in `rooms_not_searched`, which an answer without `domain` carries when you have rooms.",
+            "Restricts the search to one domain namespace (e.g. 'project:acme'). " +
+              "Without it the search covers the user's OWN domains and no shared room: rooms are separate stores, each searched by its address (e.g. 'xroom:room_01ABC'). " +
+              "When the user has live rooms, an answer given without `domain` lists them, with their addresses, in `rooms_not_searched`.",
           ),
         order_by: z
           .enum(["relevance", "recency"])
           .optional()
           .describe(
-            "'relevance' (default) = ranking order. 'recency' = the matched " +
-              "set re-sorted newest-first. For a complete newest-first feed " +
-              "with no search at all, use memory_list_recent instead.",
+            "'relevance' (default) = ranking order. 'recency' = the matched set re-sorted newest-first, which is not a complete newest-first feed.",
           ),
         since: z
           .string()
           .max(40)
           .optional()
           .describe(
-            "Only memories whose time is at/after this ISO-8601 instant " +
-              "(inclusive; naive = UTC). A memory's time is when the " +
-              "remembered thing happened, as the write stated it " +
-              "(occurred_at), otherwise when it was saved (created_at). " +
-              "Applied to the matches after the search, so fewer than top_k " +
-              "can come back; for a complete time window use " +
-              "memory_list_recent.",
+            "Only memories whose time is at/after this ISO-8601 instant (inclusive; naive = UTC). " +
+              "A memory's time is when the remembered thing happened, as the write stated it (occurred_at), otherwise when it was saved (created_at). " +
+              "Applied to the matches after the search, so fewer than top_k can come back, and the result is not everything from that period.",
           ),
         until: z
           .string()
@@ -1256,12 +1258,9 @@ export function registerMemoryTools(
           .max(200)
           .optional()
           .describe(
-            "Drop memories written by this author PRINCIPAL — the server-side " +
-              "identity. ⚠️ NOT USABLE FROM HERE YET: the principal is not shown " +
-              "in these results, so there is no value you can obtain through " +
-              "this tool, and a guess like 'me' silently matches nothing and " +
-              "filters nothing. Only pass it if your system knows the exact " +
-              "principal from elsewhere (e.g. the REST API).",
+            "Leaves out memories written by this author PRINCIPAL, the server-side identity. " +
+              "NOT USABLE FROM HERE YET: the principal is not shown in these results, so a guess like 'me' silently matches nothing and filters nothing. " +
+              "It works only with an exact principal known from elsewhere (e.g. the REST API).",
           ),
         diversity: z
           .number()
@@ -1280,14 +1279,14 @@ export function registerMemoryTools(
           .boolean()
           .optional()
           .describe(
-            "Also return memories that were replaced by a later write; each one is" +
-              " marked with the id that replaced it. History is returned in the" +
-              " domain where the replaced memory is stored. This makes replaced" +
-              " memories eligible to appear under normal ranking and top_k; it is" +
-              " not a promise of the complete history.",
+            "Also returns memories that were replaced by a later write; each one is marked with the id that replaced it. " +
+              "History is returned in the domain where the replaced memory is stored. " +
+              "This makes replaced memories eligible to appear under normal ranking and top_k; it is not a promise of the complete history.",
           ),
         concept: conceptFilterField(
-          "Only memories that carry this concept (at most 200 characters), matched exactly, case included: pass one the way an entry shows it, without the quotes. Combines with domain, since, until and the other filters. Approximate: a rare concept can return fewer than top_k, or none. For every entry that carries a concept, use memory_list_recent with concept.",
+          "Only memories that carry this concept (at most 200 characters), matched exactly, case included, in the spelling an entry shows, without the quotes. " +
+            "Combines with domain, since, until and the other filters. " +
+            "Approximate: a rare concept can return fewer than top_k, or none, even when entries carry it.",
         ),
       },
       // Item shape is MEMORY_ITEM_OUTPUT (above), shared with
@@ -1672,25 +1671,36 @@ export function registerMemoryTools(
     "memory_list_recent",
     {
       description:
-        "List the NEWEST memories first — no search query needed. Semantic search answers 'what do I know about X'; this answers 'what happened lately': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. For what's new since you last looked, pass `since` (your last-seen time) with time_basis: 'added'; the default orders by each entry's event date, or the time it was saved when it has none. To list the latest entries carrying one concept, pass `concept`. Page through older entries with the returned cursor. Complete by construction WITHIN ONE SCOPE — nothing is skipped there, unlike a semantic search. A page is also bounded by SIZE: long entries make it shorter than `limit`, with a cursor for the rest — nothing is dropped. To catch up on a shared room you MUST pass its address as `domain`: rooms are separate stores and an unscoped call never covers them, though it names the ones you have (`rooms_not_searched`).",
+        "Lists the newest memories first, without a search query. " +
+          "It answers 'what happened lately', where a search answers 'what do I know about X': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. " +
+          "`since` with the time of the last look and time_basis 'added' gives what is new since then; by default the order follows each entry's event date, or the time it was saved when it has none. " +
+          "`concept` narrows the list to entries that carry one concept. The returned cursor continues to older entries. " +
+          "Within one scope the listing is complete, unlike a search: only replaced memories can be missing, when the account hides them. " +
+          "A page is also bounded by SIZE: long entries make it shorter than `limit`, with a cursor for the rest, and nothing is dropped. " +
+          "A shared room is listed only when its address is given as `domain`: rooms are separate stores, and a call without `domain` never covers them, though it names the live ones (`rooms_not_searched`).",
       inputSchema: {
         domain: z
           .string()
           .optional()
           .describe(
-            "Restrict to one domain. REQUIRED to read a shared room — pass its address ('xroom:room_01ABC'), because rooms are separate stores that an unscoped feed does NOT cover. Omit only when you mean your own domains. Room addresses come from memory_list_rooms. Room entries are often long — a room feed usually reaches its size budget after a handful of them, so expect to page (see `limit`).",
+            "Restricts the list to one domain. " +
+              "A shared room needs its address here ('xroom:room_01ABC'), because rooms are separate stores that a call without `domain` does NOT cover. " +
+              "Without it the list covers the user's own domains. " +
+              "Room entries are often long, so a room's page usually reaches its size budget after a handful of entries and returns a cursor for the rest.",
           ),
         since: z
           .string()
           .optional()
           .describe(
-            "Only entries at/after this ISO-8601 instant (inclusive; naive = UTC), on the time `time_basis` names: by default the entry's own date (occurred_at) when it has one, otherwise when it was saved (created_at); with time_basis 'added', when it was saved. For 'what is new since I last looked?' pass time_basis 'added': under the default, an entry saved after your watermark about something dated before it falls outside the window.",
+            "Only entries at/after this ISO-8601 instant (inclusive; naive = UTC), on the time `time_basis` names: by default the entry's own date (occurred_at) when it has one, otherwise when it was saved (created_at); with time_basis 'added', when it was saved. " +
+              "'What is new since the last look' is a question about 'added': under the default, an entry saved after that moment about something dated before it falls outside the window.",
           ),
         until: z
           .string()
           .optional()
           .describe(
-            "Only entries at/before this ISO-8601 instant (inclusive; naive = UTC), on the same time as `since`. Pair with `since` to read a closed window — 'what happened on Monday' by default, 'what was saved on Monday' with time_basis 'added' — instead of paging back from now.",
+            "Only entries at/before this ISO-8601 instant (inclusive; naive = UTC), on the same time as `since`. " +
+              "Together with `since` it makes a closed window: 'what happened on Monday' by default, 'what was saved on Monday' with time_basis 'added'.",
           ),
         // An empty string is read as absent, as `cursor: ""` and `since: ""`
         // already are (src/requests.ts). The preprocess keeps the advertised
@@ -1701,17 +1711,25 @@ export function registerMemoryTools(
             z.enum(["event", "added"]).optional(),
           )
           .describe(
-            "Which time orders the feed and which time `since`, `until` and `cursor` read. 'event' (default): the entry's own date (occurred_at) when it has one, otherwise when it was saved; use it for 'what happened since X'. 'added': when the entry was saved to memory (created_at); use it for 'what was saved or added since X'. The two differ only for entries written with occurred_at: a memory_write about something that happened earlier, or an import. Example: an import made yesterday of a note dated May is in yesterday's window only with 'added'. A cursor continues only the time_basis it was returned under: pass the same time_basis with it.",
+            "Which time orders the feed and which time `since`, `until` and `cursor` read. " +
+              "'event' (default): the entry's own date (occurred_at) when it has one, otherwise when it was saved; it fits 'what happened since X'. " +
+              "'added': when the entry was saved to memory (created_at); it fits 'what was saved or added since X'. " +
+              "The two differ only for entries that carry occurred_at, such as something saved later than it happened, or an import. " +
+              "Example: an import made yesterday of a note dated May is in yesterday's window only with 'added'. " +
+              "A cursor continues only the time_basis it was returned under.",
           ),
         concept: conceptFilterField(
-          "Only entries that carry this concept (at most 200 characters), matched exactly against the concepts shown on each entry: each entry prints its concepts as quoted literals, and you pass one without the quotes, spelled the way it shows ('Deploy' does not match 'deploy'). Combines with domain, since, until and time_basis. A cursor does not carry it: send the same concept with each page's cursor. Omit it for the unfiltered feed.",
+          "Only entries that carry this concept (at most 200 characters), matched exactly against the concepts shown on each entry: the spelling is the one an entry prints, without the quotes ('Deploy' does not match 'deploy'). " +
+            "Combines with domain, since, until and time_basis. " +
+            "A cursor does not carry it, so each page's call needs the same concept. Without it the feed is unfiltered.",
         ),
         exclude_author: z
           .string()
           .max(200)
           .optional()
           .describe(
-            "Drop entries written by this author PRINCIPAL. ⚠️ NOT USABLE FROM HERE YET — the principal is never shown in these results, so there is no value you can get through this tool; a guess like 'me' filters nothing, silently. Same caveat as on memory_read.",
+            "Leaves out entries written by this author PRINCIPAL, the server-side identity. " +
+              "NOT USABLE FROM HERE YET: the principal is never shown in these results, so a guess like 'me' silently filters nothing.",
           ),
         limit: z
           .number()
@@ -1720,14 +1738,18 @@ export function registerMemoryTools(
           .max(CORE_LIMITS.recentLimit.maximum)
           .optional()
           .describe(
-            "Most entries per page (default: 20). Newest first. ⚠️ A CEILING, not a promise: the page is ALSO bounded by size, so a page of long entries stops early and returns a cursor for the rest. In rooms whose entries run long, ask for 5–10 — a large `limit` there buys nothing the size budget will not take back, and costs round trips.",
+            "Most entries per page (default 20), newest first. " +
+              "A CEILING, not a promise: the page is also bounded by size, so a page of long entries stops early and returns a cursor for the rest. " +
+              "In rooms whose entries run long, the size bound usually ends the page at 10 entries or fewer, however high the limit.",
           ),
         cursor: z
           .string()
           .max(CORE_LIMITS.recentCursor.maxLength)
           .optional()
           .describe(
-            "Opaque cursor from a previous page's 'More older entries exist' line — continues the listing without skips or duplicates. Pass the same `time_basis` as the call that returned it; the service refuses a cursor with the other one.",
+            "Opaque cursor from a previous page: a place in the feed, which carries no filter. " +
+              "The listing continues without skips or duplicates when `domain`, `concept`, `exclude_author`, `since` and `until` are the same as for that page; without the `domain` of a room it goes on in the user's own domains. " +
+              "It belongs to the `time_basis` of the call that returned it, and the service refuses it with the other one.",
           ),
       },
       // Item shape is MEMORY_ITEM_OUTPUT, shared with memory_read's
@@ -1752,7 +1774,8 @@ export function registerMemoryTools(
           .nullable()
           .optional()
           .describe(
-            "Pass back as cursor for the next (older) page, with the same time_basis as this call; null = listing complete. Absent when the service sent a continuation token this client will not pass on; the text then says the token could not be displayed.",
+            "The cursor of the next (older) page, valid with the same time_basis as this call; null = listing complete. " +
+              "Absent when the service sent a continuation token this client will not pass on; the text then says the token could not be displayed.",
           ),
         rooms_not_searched: ROOMS_NOT_SEARCHED_OUTPUT,
       },
@@ -2223,28 +2246,24 @@ export function registerMemoryTools(
         // reads. Nothing time-decays and nothing is auto-deleted: a downvoted
         // memory is OUT-RANKED, and deletion has been administrative-only since
         // 0.9.0. The replacement is the wording that release put on the README.
-        "Rate memories returned by memory_read to help improve future retrieval ranking. Pass their IDs as memory_ids and an outcome from -1 (unhelpful) to 1 (helpful). Records feedback and updates ranking signals: positive feedback raises a memory's ranking; negative feedback lowers it so other memories out-rank it — nothing is erased. Saved text is not changed or deleted. For memories read from a shared room, pass that room's address as domain; your own memories need no domain. A read-only room member cannot rate the room's memories.",
-      // `memory_ids` is the name (2026-09-21): the tool rates memories, which
-      // is what every result is (an atom is the engine's word for its smallest
-      // unit), and the hosted connector already names the parameter so. The old
-      // name, atom_ids, was accepted alongside it from 0.11 and removed in
-      // 0.13 as announced; with one name left, memory_ids is schema-required.
-      // It carries no format or count cap: the engine
-      // validates the ids and sets no maximum, and ADR-025 keeps such checks
-      // with the engine rather than copying them here.
+        "Records whether recalled memories helped, which changes how they rank in later searches. " +
+          "It applies after an answer that relied on recalled memories or rejected them: `memory_ids` names those memories, `outcome` runs from -1 (harmful or wrong) to 1 (helpful). " +
+          "Positive feedback raises a memory's ranking; negative feedback lowers it so other memories out-rank it. Nothing is erased, and saved text is not changed. " +
+          "Memories read from a shared room are rated with that room's address as domain; the user's own memories need no domain. " +
+          "A read-only room member cannot rate the room's memories.",
       inputSchema: {
         memory_ids: z
           .array(z.string())
           .min(1)
           .describe(
-            "IDs of the memories to rate, the `id:` line of each memory_read result.",
+            "IDs of the memories to rate: the `id:` line of each search result.",
           ),
         outcome: z
           .number()
           .min(CORE_LIMITS.feedbackOutcome.minimum)
           .max(CORE_LIMITS.feedbackOutcome.maximum)
           .describe(
-            "How helpful was this? 1.0 = very helpful, 0 = neutral, -1.0 = harmful/wrong",
+            "How helpful the memories were: 1.0 = very helpful, 0 = neutral, -1.0 = harmful or wrong.",
           ),
         // Added in 0.11 (owner, 2026-09-22). Core has always accepted it and
         // routes the rating to the room's store when it is an xroom address,
@@ -2258,7 +2277,8 @@ export function registerMemoryTools(
           .string()
           .optional()
           .describe(
-            "Only for memories read from a shared room: that room's address (xroom:...), exactly as you read it. Omit it for your own memories, which are rated by id alone.",
+            "Only for memories read from a shared room: that room's address (xroom:...), exactly as it was read. " +
+              "The user's own memories are rated by id alone.",
           ),
       },
       // Copied from the connector's `memoryFeedbackOutput` (mnemoverse-mcp-remote,
@@ -2579,7 +2599,10 @@ export function registerMemoryTools(
     "memory_stats",
     {
       description:
-        "Get an overview of the stored memory: total count, the number of learned concept associations, the list of domains, and average quality scores. This memory is shared across all AI tools the user has connected to Mnemoverse. Use it to orient yourself, to confirm the exact domain name before writing to it, or when the user asks what you remember. Read-only — changes nothing.",
+        "Gives an overview of the stored memory: total count, the number of learned concept associations, the list of domains, and average quality scores. " +
+          "This memory is shared across all AI tools the user has connected to Mnemoverse. " +
+          "It applies when the user asks what is remembered, and when the exact spelling of a domain name is needed. " +
+          "Read-only: changes nothing.",
       inputSchema: {},
       // `memory_count` and `domains` are copied from the connector's
       // `memoryStatsOutput` (mnemoverse-mcp-remote, src/tools/index.ts), field
@@ -2617,7 +2640,7 @@ export function registerMemoryTools(
           .nonnegative()
           .optional()
           .describe(
-            "Number of learned concept-to-concept associations; memory_graph reads them.",
+            "Number of learned concept-to-concept associations.",
           ),
         avg_valence: z
           .number()
@@ -2862,7 +2885,11 @@ export function registerMemoryTools(
     "memory_create_room",
     {
       description:
-        "Create a SHARED memory room — a space OTHER people's assistants can read, and write too when their membership scope is read_write, across the AI tools members connect to Mnemoverse. Members can access the room's existing history, including memories saved before they joined; joining does not expose their private account memory. Use when the user wants to share context or collaborate with someone else (e.g. 'make a room for me and my teammate'). Returns the room's address; pass that address as the `domain` on memory_write/memory_read to use it, and on memory_list_recent with time_basis 'added' to catch up on what others added. People join through an invite minted with memory_invite_to_room.",
+        "Creates a SHARED memory room: a space that other people's assistants can read, and write to when their membership scope is read_write, across the AI tools members connect to Mnemoverse. " +
+          "It applies when the user wants to share context or collaborate with someone else (e.g. 'make a room for me and my teammate'). " +
+          "Members can access the room's existing history, including memories saved before they joined; joining does not expose their private account memory. " +
+          "Returns the room's address, which is the `domain` value for everything saved in or read from the room, and its room_id, which identifies the room when an invite is made. " +
+          "Other people join with an invite code.",
       inputSchema: {
         name: z
           .string()
@@ -2880,11 +2907,13 @@ export function registerMemoryTools(
       outputSchema: {
         room_id: z
           .string()
-          .describe("The room's id (room_...); pass to memory_invite_to_room."),
+          .describe(
+            "The room's id (room_...), which identifies the room when an invite is made.",
+          ),
         address: z
           .string()
           .describe(
-            "Domain address (xroom:<id>); pass as `domain` on read/write.",
+            "Domain address (xroom:<id>): the `domain` value of this room.",
           ),
         name: z.string().optional().describe("The room name as stored."),
       },
@@ -2987,13 +3016,18 @@ export function registerMemoryTools(
     "memory_invite_to_room",
     {
       description:
-        "Mint an invite for a room you own and get a ready-to-forward message. An invite is single-use by default; pass max_uses to let several people join with the same one. The user sends that message to the person they want to add (any messenger); the recipient opens the link or tells THEIR assistant the code to join. Use when the user asks to invite someone to a room they own, including one just created with memory_create_room.",
+        "Creates an invite to a room the user owns and returns a ready-to-forward message. " +
+          "It applies when the user asks to invite someone. " +
+          "An invite is single-use by default; max_uses lets several people join with the same one. " +
+          "The user sends the message to the person they want to add, by any messenger; the recipient opens the link, or gives the code to their own assistant.",
       inputSchema: {
         room_id: z
           .string()
           .min(1)
           .max(100)
-          .describe("The room's id (room_...), from memory_create_room."),
+          .describe(
+            "The room's id (room_...): the part of its address after 'xroom:', also returned when the room is created.",
+          ),
         scope: z
           .enum(["read", "read_write"])
           .optional()
@@ -3155,7 +3189,11 @@ export function registerMemoryTools(
     "memory_join_room",
     {
       description:
-        "Join a shared memory room using an invite code (starts with 'mnvr_'). Use when the user pastes an invite code or says something like 'join room with code ...'. The result gives the room's address, which is the `domain` for reading the shared room with memory_read, and tells you what you may do with it: memory_write to that address is only allowed when your membership scope is read_write; a read-only membership has that write refused; and when the server does not report a scope, whether memory_write would succeed is stated as unknown rather than promised either way.",
+        "Joins a shared memory room with an invite code (starts with 'mnvr_'). " +
+          "It applies when the user gives an invite code or says something like 'join room with code ...'. " +
+          "The result gives the room's address, which is the `domain` value of the room, and says what the membership allows: a read_write member can also save to the room, a read-only member cannot. " +
+          "When the server does not report a scope, the result says that write access is unknown rather than promising either way. " +
+          "The arrival of a new member leaves a short note in the room, without a name.",
       inputSchema: {
         code: z
           .string()
@@ -3168,7 +3206,7 @@ export function registerMemoryTools(
         address: z
           .string()
           .describe(
-            "Domain address (xroom:<id>); pass as `domain` on read/write.",
+            "Domain address (xroom:<id>): the `domain` value of this room.",
           ),
         name: z.string().optional().describe("The room name."),
         scope: z
@@ -3179,7 +3217,7 @@ export function registerMemoryTools(
           .boolean()
           .optional()
           .describe("True if you were already a member (no-op join)."),
-        next_steps: z.string().describe("How to use the room now."),
+        next_steps: z.string().describe("The room's address, the calls that take it, and what this membership allows."),
       },
       annotations: {
         title: "Join room",
@@ -3313,7 +3351,10 @@ export function registerMemoryTools(
     "memory_list_rooms",
     {
       description:
-        "List the shared memory rooms you can use — the ones you OWN plus the ones you've JOINED — each with the address to pass as `domain` on memory_read, and on memory_write too where your membership scope is read_write; a read-only membership has that write refused. Use this to RE-FIND a room in a new session (e.g. 'what rooms do I have?', 'resume the room with my teammate') instead of having to create or re-join it.",
+        "Lists the user's shared memory rooms, the ones they OWN plus the ones they have JOINED, each with its address and membership scope. " +
+          "The address is the `domain` value of the room; a read-only membership can read the room and cannot save to it. " +
+          "An archived room is listed for its owner only, marked as archived, and refuses reads and writes. " +
+          "It applies when the user asks which rooms they have, or comes back to a room in a new session (e.g. 'what rooms do I have?', 'resume the room with my teammate').",
       inputSchema: {},
       outputSchema: {
         rooms: z.array(z.object(ROOM_ROW_OUTPUT)),
@@ -3512,7 +3553,10 @@ export function registerMemoryTools(
   server.registerTool(
     "vault_list",
     {
-      description: `List the secrets stored in your Mnemoverse Vault — by ALIAS and purpose only; the secret VALUE is never returned or shown to you, and no tool on ${serverNoun} returns it. Use this to check WHICH secrets the user has stored and under what alias (e.g. the user says 'do I have a GitHub token saved?'). Only YOUR account's secrets are listed.`,
+      description:
+        `Lists the secrets stored in the user's Mnemoverse Vault by ALIAS, purpose and concept tags; the secret VALUE is never returned or shown, and no tool on ${serverNoun} returns it. ` +
+          "It applies when the user asks which secrets are stored and under what alias (e.g. 'do I have a GitHub token saved?'). " +
+          "Only this account's secrets are listed.",
       inputSchema: {},
       outputSchema: {
         secrets: z.array(
@@ -3520,7 +3564,7 @@ export function registerMemoryTools(
             alias: z
               .string()
               .describe(
-                "The secret's alias — the reference you use, never the value.",
+                "The secret's alias: the name it is referred to by, never the value.",
               ),
             context: z
               .string()
@@ -3628,7 +3672,10 @@ export function registerMemoryTools(
     "memory_graph",
     {
       description:
-        "Reads the association edges around given concepts: which concepts the memory has linked together, with each link's weight, outcome valence and co-activation count. Use to inspect what a memory store has learned or to explain why a read expanded to a concept. Reads your own graph, or a shared room's when its address is passed as domain; any other domain value has no effect. At depth 2 or 3 the engine drops edges below weight 0.05 unless min_weight is set. Read-only.",
+        "Reads the association edges around given concepts: which concepts the memory has linked together, with each link's weight, outcome valence and co-activation count. " +
+          "It applies to questions about what the memory has learned, or why a search expanded to a concept. " +
+          "Reads the user's own graph, or a shared room's when its address is given as domain; any other domain value has no effect. " +
+          "At depth 2 or 3 the engine drops edges below weight 0.05 unless min_weight is set. Read-only.",
       inputSchema: {
         // Bounds come from CORE_LIMITS (src/limits.ts, ADR-025) EXCEPT the
         // per-seed 200-character cap: GraphRequestSchema.seeds.items carries
@@ -3669,13 +3716,15 @@ export function registerMemoryTools(
           .max(CORE_LIMITS.graphDepth.maximum)
           .optional()
           .describe(
-            "Hops to expand from the seeds (1-3, default 1). At depth 2 or 3, if min_weight is omitted the engine floors edge weight at 0.05 at EVERY hop — including the first — so a hub concept cannot fan out across the whole store before limit applies; pass min_weight explicitly (0 included) to see every edge anyway.",
+            "Hops to expand from the seeds (1-3, default 1). " +
+              "At depth 2 or 3, without min_weight, the engine floors edge weight at 0.05 at EVERY hop, including the first, so that a hub concept cannot fan out across the whole store before limit applies; an explicit min_weight (0 included) replaces that floor.",
           ),
         domain: z
           .string()
           .optional()
           .describe(
-            "Read a shared room's graph instead of your own: pass that room's address (e.g. 'xroom:room_01ABC'). Find room addresses with memory_list_rooms. Unlike memory_read, any OTHER value has no effect here — the association store has no domain column, so a plain domain name behaves exactly like omitting this field.",
+            "A shared room's address (e.g. 'xroom:room_01ABC') reads that room's graph instead of the user's own. " +
+              "Any OTHER value has no effect here: the association store has no domain column, so a plain domain name behaves exactly like an omitted field.",
           ),
         min_weight: z
           .number()
@@ -3683,7 +3732,8 @@ export function registerMemoryTools(
           .min(CORE_LIMITS.graphMinWeight.minimum)
           .optional()
           .describe(
-            "Only include edges at or above this weight (≥ 0). Omit for no floor at depth 1; at depth 2/3 the engine applies its own 0.05 floor when this is omitted (see depth) — pass 0 to see every edge at every depth.",
+            "Only edges at or above this weight (≥ 0). " +
+              "Without it there is no floor at depth 1, and the engine's own 0.05 floor applies at depth 2 or 3; 0 removes the floor at every depth, while `limit` still applies.",
           ),
         limit: z
           .number()
@@ -3692,7 +3742,7 @@ export function registerMemoryTools(
           .max(CORE_LIMITS.graphLimit.maximum)
           .optional()
           .describe(
-            "Max edges to return (1-500, default 100 — mirrors memory_read's top_k bounds).",
+            "Max edges to return (1-500, default 100).",
           ),
       },
       // Field names and descriptions follow core's GraphNodeSchema/GraphEdgeSchema
@@ -3937,7 +3987,11 @@ export function registerMemoryTools(
     "memory_history",
     {
       description:
-        "Read the saved revisions of one memory, oldest to newest: what each said, when it was saved, which memories it replaced, and which one is current. Use it when the user asks what a memory said before or when it changed. Takes the memory_id of any of its revisions, as memory_read or memory_list_recent shows it. The history can be incomplete: `dangling` lists revisions that are no longer available, `truncated` is true when the service stopped before the whole history was read, and then none may be marked current. In a long history the text leaves out the wording of the oldest revisions. Covers your own memories only, not entries in shared rooms. Read-only.",
+        "Reads the saved revisions of one memory, oldest to newest: what each said, when it was saved, which memories it replaced, and which one is current. " +
+          "It applies when the user asks what a memory said before or when it changed. Takes the memory_id of any of its revisions. " +
+          "The history can be incomplete: `dangling` lists revisions that are no longer available, `truncated` is true when the service stopped before the whole history was read. In both cases it is possible that no revision is marked as current. " +
+          "In a long history the text leaves out the wording of the oldest revisions. " +
+          "Covers the user's own memories only, not entries in shared rooms. Read-only.",
       inputSchema: {
         memory_id: z
           .string()
