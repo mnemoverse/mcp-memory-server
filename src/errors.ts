@@ -73,6 +73,7 @@
  * opener, same `MNEMOVERSE_API_KEY` variable name, same console origin.
  */
 
+import { DEFAULT_API_URL } from "./base-url.js";
 import { structuredText } from "./names.js";
 import { parseAsUtc } from "./time.js";
 
@@ -107,12 +108,6 @@ const DAY_SECONDS = 86_400;
  *  drift; a virtual machine whose clock stopped while its host slept is off
  *  by hours. */
 const CLOCK_TOLERANCE_SECONDS = 120;
-
-/** The base URL a user is sent back to when theirs is aimed somewhere wrong.
- *  Mirrors `DEFAULT_API_URL` in src/index.ts and is duplicated on purpose: this
- *  module is imported BY index.ts, so reading the value from there would be a
- *  cycle. Change one, grep for the other. */
-const DEFAULT_API_URL = "https://core.mnemoverse.com/api/v1";
 
 /**
  * How a server that registers these tools wants its failures worded (STEP4-2,
@@ -1157,9 +1152,10 @@ function isEventDateRefusal(f: ApiFailure, env: ErrorEnvelope): boolean {
  * line; the guidance above it is the only voice here.
  *
  * Shared with {@link explainUnreadableBody}, whose preview is quoted from
- * exactly the same kind of source — a body written by whoever answered.
+ * exactly the same kind of source — a body written by whoever answered. The
+ * `room` commands (src/room/) quote the service with it as well.
  */
-function inertOneLine(s: string): string {
+export function inertOneLine(s: string): string {
   return s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ");
 }
 
@@ -1199,7 +1195,7 @@ function rawDetail(f: ApiFailure): string {
  * a degradation, not a lie — and the real-server test goes red, which is where
  * the rename gets noticed.
  */
-function refusedRedirect(cause: unknown): boolean {
+export function refusedRedirect(cause: unknown): boolean {
   let e: unknown = cause;
   for (let depth = 0; depth < 5; depth++) {
     if (!(e instanceof Error)) return false;

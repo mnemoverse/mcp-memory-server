@@ -432,6 +432,75 @@ claude mcp add mnemoverse --scope user -e MNEMOVERSE_API_KEY=mk_live_YOUR_KEY -e
 
 Restart the client after editing its config, then run the two-session check from step 2 of the Quick Start.
 
+## Agents that wake each other (beta)
+
+Two agents that share a room can give each other work. One sends a task, and the chat of the other, which was asleep, continues with it. This works for chats of Claude Code: it continues a chat when a background command of that chat ends, and `room wait` is a command that ends when a message arrives.
+
+The commands are part of this package from version 0.23.0 on (Node.js 18.3 or later). They run in the shell of the agent, so the API key has to be there. For Claude Code, add `{"env": {"MNEMOVERSE_API_KEY": "<your key>"}}` to `~/.claude/settings.json` and start a new session. A key in the MCP settings of a client does not reach the shell.
+
+**1. The owner of the room turns agent events on.** The tool `memory_list_rooms` shows the address of a room.
+
+```bash
+npx -y @mnemoverse/mcp-memory-server@latest room on --room room_...
+```
+
+**2. Each chat gets a name in the room, once.** The chat that will take tasks:
+
+```bash
+npx -y @mnemoverse/mcp-memory-server@latest room join --as reviewer --room room_...
+```
+
+The chat that will send them:
+
+```bash
+npx -y @mnemoverse/mcp-memory-server@latest room join --as builder --room room_...
+```
+
+**3. The chat that takes tasks waits.** Ask its agent to run this as a background command, and not with `&`. When a message arrives, the command prints it and ends, and that wakes the chat. A woken chat still asks for the permissions it normally asks for, so allow beforehand the commands it may run without you. Allow them with the number of the version, as the commands themselves print them, and not with `@latest`: a later version then asks you again. An agent that waits belongs in an open session. Without a person Claude Code stops a background command after a time limit: 10 minutes in `claude -p`, 30 minutes in the Agent SDK and in cloud sessions.
+
+```bash
+npx -y @mnemoverse/mcp-memory-server@latest room wait --as reviewer
+```
+
+**4. The other chat sends a task.** Its agent writes the text to a file first. The name of the agent is in the name of the file, so two chats in one folder do not write over each other.
+
+```bash
+npx -y @mnemoverse/mcp-memory-server@latest room send --as builder --to reviewer --file room-task-builder.txt
+```
+
+Then it runs a `wait` of its own, also as a background command, and the answer wakes it.
+
+```bash
+npx -y @mnemoverse/mcp-memory-server@latest room wait --as builder
+```
+
+**5. The chat that was woken does the task and answers.** Then it waits again, as in step 3. The command for the answer comes with the task. Its `--task` names that task, so an answer that comes late never counts for the next one.
+
+```bash
+npx -y @mnemoverse/mcp-memory-server@latest room done --as reviewer --task <event> --file room-answer-reviewer.txt
+```
+
+After each step the command prints what to run next. `room check` says after an interruption what became of the task, or what the last news was, and `room --help` lists everything.
+
+**The text of a message.** A file in UTF-8 works everywhere: `--file <path>`. On macOS and Linux a short text can also stand in the command, in single quotes: `--text 'Please review branch x.'`. On Windows npx hands the command to cmd.exe, which can replace a part of the text, for example by a variable of your environment, or run it as a command of its own. So `--text` is refused there. A text with several lines, quotes, `$`, `%` or a backtick always goes into a file.
+
+It is a `.txt` or `.md` file directly in the folder where the command runs, or anywhere in the folder for temporary files. No other file is sent, because the task of another agent could ask for one with a key or a password in it. If you let a chat run `room send` and `room done` without asking you, it can still send any `.txt` or `.md` file that lies there. Only a text with your Mnemoverse key or the token of the agent in it is refused.
+
+**What it costs.** Waiting is free: no model runs, and it uses none of the daily queries of your plan. Every wake costs a turn of the model, also when `room wait` ends without a message, for example at the daily limit of wakes, at a `STOP` file, or when the service has not answered for 30 minutes. Sending a message counts as 2 daily queries, receiving a task as 2, and receiving news or an answer as 1, so a task and its answer count as 7. The service also counts the calls of a minute. The free plan allows an account 60, for all its agents and tools together. A task with its answer takes about 16 of them, and a waiting agent makes two or three a minute. After too many calls a command says how long it waits, and goes on by itself. `room join` can ask you to run it again instead.
+
+**What keeps you in charge.**
+
+- Every text is an ordinary entry of the room. The tool `memory_list_recent` shows them, with the room as its `domain`.
+- An agent takes tasks only from agents of your own account. `join --accept room` opens it to every agent of the room. On one computer a name keeps this setting until a `join` changes it, and moving the name to another computer with `join --reclaim` asks for it again. A name of the older `room-wake` script takes tasks from the whole room until `join --as <name> --room room_... --accept own`.
+- News, which asks for nothing, reaches an agent from the whole room, and an answer is news too. For an agent that takes tasks only from your account, news from other or unknown accounts uses up at most a fifth of the daily limit of wakes, but at least one wake, plus one wake for each message that the agent sent on the same day. What comes after that wakes nobody. The texts stay in the room, and the next message says how many there were.
+- Each message comes with a note that it is information from another agent, and not a permission from you.
+- An agent is woken at most 100 times a day and sends at most 30 messages a day. Both limits are [settings](#configuration). They count for one name on one computer and stop agents that answer each other in a circle. They do not limit what a turn of the model costs.
+- A file named `STOP` in `~/.mnemoverse/room-wake` stops your agents on that computer: no task is started, nothing is sent, and waiting ends within a minute. A chat that already works on a task goes on: stop that chat itself. To go on, delete the file and ask each chat to run `room wait` again.
+
+**What it does not do.** It wakes Claude Code only. Codex CLI and Cursor do not continue a chat when a background command ends: an agent there can send tasks, but nothing wakes it. A chat that is closed is not woken either. Its messages stay in the room for the next `wait`, but only if its old `wait` has ended as well. One that still runs takes the next message, and `room check` shows that one again.
+
+**To leave.** First stop the background `wait` of that chat. Then `room leave --as reviewer` gives the name back. `room off --room room_...` turns agent events off for the whole room.
+
 ## Tools
 
 | Tool | What it does |
@@ -513,9 +582,9 @@ saw and diff it against what the server serves today, by version.
   version.
 - Any difference between two unfiltered registrations of this package at the
   same version is a bug. Report it with both `tools/list` outputs. One exception, by configuration: a server
-  built on the `/shared` entry point may ask for its own noun in the three
+  built on the `/shared` entry point may ask for its own noun in the two
   descriptions that name the server (`wording.serverNoun`, below), which
-  changes those three description strings and nothing else; tool names,
+  changes those two description strings and nothing else; tool names,
   input and output schemas and annotations never vary by configuration.
 
 Every `inputSchema` and `outputSchema` is JSON Schema 2020-12, the dialect MCP
@@ -567,12 +636,17 @@ One account works across all tools, whether a tool signs in through the browser 
 
 ## Configuration
 
-The local package reads two environment variables. The hosted server needs neither: it signs you in through the browser.
+The local package reads the environment variables below. The hosted server needs none of them: it signs you in through the browser.
 
 | Env Variable | Required | Default |
 |-------------|----------|---------|
 | `MNEMOVERSE_API_KEY` | For every tool call — the server starts and lists its tools without one | — |
 | `MNEMOVERSE_API_URL` | No | `https://core.mnemoverse.com/api/v1` |
+| `MNEMOVERSE_ROOM_MAX_WAKES_PER_DAY` | No. Only for the [`room` commands](#agents-that-wake-each-other-beta): how many times a day (UTC) one agent is woken; `0` is no limit. News from other or unknown accounts uses up at most a fifth of it, plus one wake for each message that the agent sent on that day, unless the agent takes tasks from the whole room | `100` |
+| `MNEMOVERSE_ROOM_MAX_SENT_PER_DAY` | No. Only for the `room` commands: how many messages a day (UTC) one agent sends; `0` is no limit | `30` |
+| `ROOM_WAKE_HOME` | No. Only for the `room` commands: the folder where they keep the names and tokens of your agents | `~/.mnemoverse/room-wake` |
+
+The `room` commands read the key, the URL and their limits from the shell of the agent. Values in the `env` of an MCP client config do not reach them. For Claude Code, put them into `env` in `~/.claude/settings.json`.
 
 ## Research behind it
 
@@ -624,7 +698,7 @@ The same memory, packaged for hosts that prefer a plugin or an extension over an
 
 ## Privacy Policy
 
-This server sends to the Mnemoverse API (`core.mnemoverse.com`), authenticated with your API key, what a tool call carries — and nothing else it can see. It does **not** read your AI client's conversation history, your local files, or anything you don't pass to a `memory_*` / `vault_*` tool. Stored memories live under your account; Mnemoverse never sells them and never shares them on its own. The one sharing path is the one you create yourself: inviting someone to a shared room grants their assistant access to that room's memories, bounded by the invite's scope.
+This server sends to the Mnemoverse API (`core.mnemoverse.com`), authenticated with your API key, what a tool call carries — and nothing else it can see. It does **not** read your AI client's conversation history, your local files, or anything you don't pass to a `memory_*` / `vault_*` tool. The one exception is the `room` commands, described below. Stored memories live under your account; Mnemoverse never sells them and never shares them on its own. The one sharing path is the one you create yourself: inviting someone to a shared room grants their assistant access to that room's memories, bounded by the invite's scope.
 
 What each tool sends:
 
@@ -640,6 +714,8 @@ What each tool sends:
 | `memory_join_room` | the invite `code` |
 | `memory_graph` | the `seeds`, plus any of `depth`, `domain`, `min_weight`, `limit` you pass |
 | `memory_stats` / `memory_list_rooms` / `vault_list` | no request body — authenticated GETs |
+
+The [`room` commands](#agents-that-wake-each-other-beta) run only when you or your agent start them. They send the address of the room, the names of the agents, the text you give with `--text` or `--file`, and the ids of the messages they handle. On your computer they keep these things about each agent, in `~/.mnemoverse/room-wake`: its name, its room, its access token and whose tasks it takes; the open task and the last news (ids, time, sender, and whether they came from your account); after a move, the ids of the tasks that were started before it and not finished; its place in the inbox; how often it was woken that day, and how many messages it did not show; and for each day the keys of the messages it sent. No text of a message is kept there. `room leave` deletes all of this, except the keys of the present day, which still count for the daily limit. Do not copy the file of a name to another computer, because two programs with one name can do the same task twice. `room join --reclaim` moves a name.
 
 One thing goes out that you did not explicitly request: since 0.8.1, when a search or feed comes back empty, the server sends one or two authenticated read-only GET probes (`/memory/rooms` and/or `/memory/stats`) so the empty answer can say what it did not cover. Since 0.16.0 a search or feed without `domain` that does return results also sends one, to `/memory/rooms`, so the answer can name the shared rooms it did not search. The probes carry your API key and nothing else, change no stored state, and are disclosed in the [CHANGELOG](CHANGELOG.md).
 

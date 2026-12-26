@@ -78,7 +78,7 @@ describe("memory_read: tools/list carries the output schema", () => {
 
     expect(schema.properties?.items?.type).toBe("array");
     const itemSchema = schema.properties?.items?.items;
-    // 0.23.0 adds `current` and `supersedes` (the chain, render.ts CHAINS);
+    // 0.24.0 adds `current` and `supersedes` (the chain, render.ts CHAINS);
     // a MINOR may add output fields.
     expect(Object.keys(itemSchema?.properties ?? {}).sort()).toEqual([
       "author",

@@ -224,7 +224,7 @@ export interface RoomSummary {
 }
 
 /**
- * How many rooms to name before collapsing into a count. Five until 0.23, but
+ * How many rooms to name before collapsing into a count. Five until 0.24, but
  * an account that keeps one room per application can have a dozen, and the
  * note named five and counted the rest, so the room the answer was in could
  * be one it left unnamed. Fifteen covers that and keeps the note a few

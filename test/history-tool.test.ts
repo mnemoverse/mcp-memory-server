@@ -92,19 +92,25 @@ describe("memory_history: what tools/list says", () => {
     expect(tool.outputSchema!.required).toEqual(["revisions", "dangling", "truncated"]);
   });
 
-  it("memory_read points at it where it speaks of replaced memories", async () => {
+  it("says itself when it applies, and memory_read says that a replaced version is marked", async () => {
+    // Until 2026-12-26 memory_read named this tool here. No description names
+    // another tool now (test/neutral-wording.test.ts), so each half stands in
+    // the text it is about.
     const { tools } = await mcp.client.listTools();
+    expect(tools.find((t) => t.name === "memory_history")!.description).toContain(
+      "It applies when the user asks what a memory said before or when it changed",
+    );
     expect(tools.find((t) => t.name === "memory_read")!.description).toContain(
-      "memory_history shows the revisions of one memory",
+      "a replaced version is marked as such",
     );
   });
 });
 
 describe("memory_history: a replaced memory", () => {
-  // 0.23.0 changes the link lines of this case: they print as on memory_read,
+  // 0.24.0 changes the link lines of this case: they print as on memory_read,
   // "superseded by" and "supersedes" (they read "replaced by" and "replaces"),
   // an id with the earlier entry that holds it, and a superseded revision says
-  // it is marked as outdated.
+  // the time it was in force (0.24.0).
   it("prints the revisions oldest to newest, with dates, links and the current one", async () => {
     mcp.on(chain(A), answer());
     const r = await history(A);
@@ -113,8 +119,8 @@ describe("memory_history: a replaced memory", () => {
       [
         "3 revisions of this memory, oldest to newest; dates are when each was saved." +
           ` Number 3 (id: ${C}) is the current one.`,
-        `1. The API runs on port 8000 ("api", "port") @"project:acme" · 2026-08-01 21:04Z\n   id: ${A}\n   superseded by ${B}: this entry is marked as outdated`,
-        `2. The API runs on port 8080 ("api") @"project:acme" · 2026-09-02 10:00Z\n   id: ${B}\n   superseded by ${C}: this entry is marked as outdated\n   supersedes ${A} (entry 1)`,
+        `1. The API runs on port 8000 ("api", "port") @"project:acme" · 2026-08-01 21:04Z\n   id: ${A}\n   superseded by ${B}: this entry was in force from 2026-08-01 21:04Z until that one was saved`,
+        `2. The API runs on port 8080 ("api") @"project:acme" · 2026-09-02 10:00Z\n   id: ${B}\n   superseded by ${C}: this entry was in force from 2026-09-02 10:00Z until that one was saved\n   supersedes ${A} (entry 1)`,
         `3. The API runs on port 8100 @"project:acme" · 2026-10-03 11:30Z\n   id: ${C}\n   supersedes ${B} (entry 2)\n   current`,
       ].join("\n\n"),
     );
@@ -167,7 +173,7 @@ describe("memory_history: a replaced memory", () => {
       }),
     );
     const r = await history(A);
-    // "supersedes" since 0.23.0 (it read "replaces").
+    // "supersedes" since 0.24.0 (it read "replaces").
     expect(r.text).toContain("supersedes x y\n");
     expect(r.text).toContain("No longer available: x y.");
     expect(r.text).toContain("JSON string literal");

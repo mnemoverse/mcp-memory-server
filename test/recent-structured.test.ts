@@ -85,7 +85,7 @@ describe("memory_list_recent: tools/list carries the output schema", () => {
     expect(schema.properties?.items?.type).toBe("array");
 
     const itemSchema = schema.properties?.items?.items;
-    // 0.23.0: the feed takes include_history and carries the chain, so its
+    // 0.24.0: the feed takes include_history and carries the chain, so its
     // item declares `superseded_by`, `current` and `supersedes` too.
     expect(Object.keys(itemSchema?.properties ?? {}).sort()).toEqual([
       "author",
@@ -111,7 +111,7 @@ describe("memory_list_recent: tools/list carries the output schema", () => {
       };
     };
     const readItemSchema = readSchema.properties?.items?.items;
-    // Until 0.23.0 memory_read's item carried one more field, `superseded_by`,
+    // Until 0.24.0 memory_read's item carried one more field, `superseded_by`,
     // because only a read could ask for history. The feed takes
     // include_history now, and the two items are one shape again, chain
     // included (CHAIN_ITEM_OUTPUT, src/tools.ts).

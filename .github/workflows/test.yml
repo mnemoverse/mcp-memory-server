@@ -118,3 +118,40 @@ jobs:
             *'"serverInfo"'*'"name":"mnemoverse-memory"'*) echo "Node 18: handshake ok" ;;
             *) echo "::error::the entrypoint did not complete an MCP initialize on Node 18 — engines '>=18' is not true"; exit 1 ;;
           esac
+
+  # The `room` commands (src/room/) work with files, a lock and background
+  # processes on the user's computer, so their tests run on all three systems.
+  # The commands run on the Node of the matrix. vitest cannot run on 18 (see
+  # above), so it runs on 22 and gets the other Node by its path.
+  room:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: ["18.x", "22"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup the Node of the commands
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Keep its path for the tests
+        shell: bash
+        run: echo "ROOM_TEST_NODE=$(node -p process.execPath)" >> "$GITHUB_ENV"
+
+      - name: Setup the Node of vitest
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Test the room commands (${{ matrix.os }}, Node ${{ matrix.node }})
+        run: npx vitest run test/room/

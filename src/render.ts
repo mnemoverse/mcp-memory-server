@@ -593,7 +593,49 @@ function ownText(item: ReadItem | RecentItem, view: ChainView, k: number): strin
     : `(the current version; its text is shown at entry ${at})`;
 }
 
-const OUTDATED = "this entry is marked as outdated";
+/**
+ * When an entry took effect, as one value: its event date (occurred_at) when
+ * it has one, otherwise when it was saved (created_at), printed like the
+ * entry's own dates (an event date at midnight UTC as a date). Undefined for
+ * an entry with neither.
+ */
+function inForceSince(
+  item: { created_at?: string; occurred_at?: string } | undefined,
+): { ms: number; text: string } | undefined {
+  const tag = (value?: string): string => formatDateTag(value).replace(/^ · /, "");
+  const occurred = parseAsUtc(item?.occurred_at);
+  if (occurred !== null) {
+    const text = tag(item?.occurred_at);
+    return { ms: occurred, text: occurred % 86_400_000 === 0 ? text.slice(0, 10) : text };
+  }
+  const created = parseAsUtc(item?.created_at);
+  return created === null ? undefined : { ms: created, text: tag(item?.created_at) };
+}
+
+/**
+ * The sentence an outdated entry carries in place of a verdict: the time it
+ * was in force, never that it is wrong. A reader asked about the past needs
+ * the old text as the answer for its period, and "marked as outdated" read as
+ * "wrong" (mnemoverse-benchmarks#154). `until` is how the period ended: the
+ * current version's date, or a phrase when that date is not in the answer.
+ * The start is left out when the entry has no date; both dates are left out
+ * when the start is later than the end, as for an event recorded backdated.
+ */
+function inForce(
+  item: ReadItem | RecentItem,
+  until: { date: { ms: number; text: string } | undefined; otherwise: string },
+): string {
+  const from = inForceSince(item);
+  const end = until.date;
+  if (from !== undefined && end !== undefined && from.ms > end.ms) {
+    return `this entry was in force until ${until.otherwise}`;
+  }
+  return (
+    "this entry was in force" +
+    (from === undefined ? "" : ` from ${from.text}`) +
+    ` until ${end === undefined ? until.otherwise : end.text}`
+  );
+}
 
 /**
  * One entry of a read or a feed, around the line `own` its surface built:
@@ -627,7 +669,9 @@ function chainedEntry(
       prefix +
       own +
       idLine +
-      (by === undefined ? "" : `\n   superseded by ${idRef(by, view, k)}: ${OUTDATED}`) +
+      (by === undefined
+        ? ""
+        : `\n   superseded by ${idRef(by, view, k)}: ${inForce(item, { date: undefined, otherwise: "that one was saved" })}`) +
       supersedesLine
     );
   }
@@ -644,7 +688,14 @@ function chainedEntry(
       : rev.id === by
         ? `superseded by ${current}, the current version, whose text is shown at entry ${at}`
         : `superseded by ${idRef(by, view, k)}; the current version is ${current}, whose text is shown at entry ${at}`;
-  const mark = `${link}; ${OUTDATED}: ${own}`;
+  // The end of the period: after one correction it is the current version's
+  // date; after several the next entry's date is not in the answer, so the
+  // next entry is named instead.
+  const period =
+    rev.id === by
+      ? inForce(item, { date: inForceSince(rev), otherwise: "the current version superseded it" })
+      : inForce(item, { date: undefined, otherwise: `${printedId(by)} superseded it` });
+  const mark = `${link}; ${period}: ${own}`;
   if (at !== undefined) return prefix + mark + idLine + supersedesLine;
   const dates = entryDates(rev);
   const tags =

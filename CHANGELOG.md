@@ -56,7 +56,7 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
-## [0.23.0] — 2026-12-25
+## [0.24.0] — 2026-12-26
 
 Minor: `memory_list_recent` gains one optional parameter (`include_history`).
 The structured item of `memory_read` and `memory_list_recent` gains two
@@ -68,7 +68,7 @@ request as before. The text changes for a memory that a later write
 superseded, for one that superseded others, and for an unscoped answer of an
 account with more than five shared rooms.
 
-A client that keeps the output schemas it read from 0.22 must list the tools
+A client that keeps the output schemas it read from 0.23.1 or earlier must list the tools
 again: they allow no unknown fields, so it rejects an item that carries one of
 the new fields.
 
@@ -83,7 +83,7 @@ the new fields.
 
   ```
   1. Current version (id: <id in force>) [by "claude-code"] · 2026-06-18 04:15Z: The nightly reindex begins at 04:15 UTC.
-     superseded by <id in force>, the current version above; this entry is marked as outdated: The search reindex job starts at 23:40 UTC every night. · 2026-02-11 09:00Z
+     superseded by <id in force>, the current version above; this entry was in force from 2026-02-11 09:00Z until 2026-06-18 04:15Z: The search reindex job starts at 23:40 UTC every night. · 2026-02-11 09:00Z
      id: <id of the outdated memory>
   ```
 
@@ -96,7 +96,7 @@ the new fields.
   force carries its own id on its line, exactly as the service sent it, as an
   entry's `id:` line does, and `current.memory_id` carries the same id, so a
   reader who used that text rates that id: `memory_feedback`'s `memory_ids`
-  says so.
+  says that this line carries an id of its own.
 - **Each text once per answer.** A chain of thirty checkpoints read with
   history brings the same `current` on twenty-nine entries. Its text is now
   printed at its first appearance in the answer and named after that (`the
@@ -132,7 +132,8 @@ the new fields.
 A memory service that does not send `current` (one from before it, or one
 that has not turned it on, or a request whose own filters leave the memory in
 force out) gets the entry as before, with the new mark under its id:
-`superseded by <id>: this entry is marked as outdated`. So does an entry whose
+`superseded by <id>: this entry was in force from <its date> until that one was
+saved`. So does an entry whose
 `current` names a memory that the same answer shows marked as outdated, as an
 entry that carries `superseded_by` or as an id another entry lists in
 `supersedes`: a `memory_list_recent` page is put together from several
@@ -144,11 +145,39 @@ then carries no `current`, and no other memory is put in its place.
 
 - **"superseded by", not "replaced by".** The mark under an outdated entry of
   `memory_read` and `memory_history` read `replaced by <id>`; it now reads
-  `superseded by <id>: this entry is marked as outdated`, and
+  `superseded by <id>`, followed by the time the entry was in force (below), and
   `memory_history`'s `replaces <ids>` reads `supersedes <ids>`; an id that is
   an earlier entry names it (`(entry 1)`). The earlier
   memory is not replaced: it keeps its text and stays readable. The
   `include_history` description of `memory_read` says the same.
+- **An outdated entry says when it was in force, not that it is outdated.**
+  A strong reader asked about the past took "this entry is marked as
+  outdated" for "this entry is wrong" and discarded the answer for its period
+  (mnemoverse-benchmarks#154). The mark now gives the period. An entry's date
+  is its event date (`occurred_at`) when it has one, otherwise the time it was
+  saved, for both ends:
+  - replaced directly by the current version: `superseded by <id>, the
+    current version above; this entry was in force from <its date> until
+    <current version's date>: <text>`;
+  - after several corrections, where the next entry's date is not in the
+    answer: `… this entry was in force from <its date> until <next id>
+    superseded it: <text>`;
+  - with no current version in the answer (a service without `current`, its
+    switch off, or a filter): `superseded by <id>: this entry was in force
+    from <its date> until that one was saved`.
+
+  An entry without a date leaves out `from <its date>`. When its date is later
+  than the current version's, as for an event recorded backdated, no date is
+  printed: `this entry was in force until the current version superseded it`.
+  No mark says that an entry is wrong. The tool and field descriptions keep
+  the word "outdated" for the label, as 0.23.1 wrote them.
+- **The texts this release adds only describe**, as 0.23.1 made every other
+  tool text: the `include_history` descriptions of `memory_read` and
+  `memory_list_recent` and the `memory_ids` description of `memory_feedback`
+  name no other tool and give no instruction. The description of
+  `memory_list_recent` says that superseded memories are missing only while
+  the account hides them and `include_history` is not set, and two of its
+  sentences are shorter, so that it stays within 1,024 characters.
 - **An unscoped answer names up to fifteen shared rooms** it did not search;
   it named five and counted the rest, so an account with a room per
   application could be told about a dozen rooms and shown five. The note is
@@ -165,6 +194,115 @@ then carries no `current`, and no other memory is put in its place.
   it. It reserved it only for an escaped concept, so a page at the limit could
   end up to 275 characters over it. The note naming the rooms an unscoped page
   did not search stays outside the 40,000, as before.
+
+## [0.23.1] — 2026-12-26
+
+Patch: text only. No tool, parameter, output field, default or annotation
+changes, and every call sends the same request as before.
+
+### Changed
+
+- **The tool descriptions only describe.** Every text in `tools/list` now says
+  what a tool, a parameter or a field is, what it returns and when the tool
+  applies. None names another tool of this server or tells the reader what to
+  do, as "use `memory_list_recent` instead" did. The facts stay: byte-for-byte
+  domain names, rooms as separate stores, `top_k` as no hard cap, pages bounded
+  by size, which dates an event date is for. What links the tools to each other
+  stays in the server instructions. Anthropic's directory asks a publisher to
+  confirm that tool descriptions contain no instructions about model behavior,
+  other tools or external sources; ChatGPT, Claude and every other host get the
+  same texts. `test/neutral-wording.test.ts` holds this over every text, in both
+  wordings of `serverNoun`.
+- `wording.serverNoun` now changes two descriptions instead of three:
+  `memory_read`'s `top_k` no longer names the server. It says the default that
+  applies, 5, and leaves out the engine's own, which never does.
+
+### Fixed
+
+- `memory_read` no longer says that a memory can be deleted "with help from
+  support". A user deletes one personal memory through the REST API.
+- `memory_write`'s `domain` says that a memory saved without a domain goes to
+  `general`, which it always did.
+- `memory_list_recent`'s `limit` no longer says that a large limit brings nothing
+  in a room with long entries. It says where a page usually ends there: at 10
+  entries or fewer.
+- `memory_list_recent` no longer says that nothing is skipped: replaced memories
+  are left out when the account hides them.
+- `memory_graph`'s `min_weight` no longer says that 0 shows every edge. It
+  removes the floor, and `limit` still applies.
+- `memory_invite_to_room`'s `room_id` says which part of a room's address it is.
+  The service does not take the whole address there.
+- `memory_write`'s `occurred_at` says how a date without a time is read (00:00
+  UTC) and that a date before 1970 is refused, like one in the future.
+- `memory_list_recent`'s `cursor` says that it carries no filter: a next page
+  asked for without the room's `domain` lists the user's own entries.
+- `memory_list_rooms` says that an owner's archived rooms are listed and refuse
+  reads and writes, `vault_list` that it returns concept tags, `memory_join_room`
+  that a new member's arrival leaves a note in the room, and `memory_history`
+  when no revision is marked as current.
+
+## [0.23.0] — 2026-12-26
+
+Minor: a command line is added beside the MCP server. No tool, parameter, output
+field, annotation or text of the server changes, and without the word `room` the
+package sends the same requests as before.
+
+### Added
+
+- **`room`: agents that share a room wake each other (beta).** A command line in
+  this package, beside the MCP server:
+  `npx -y @mnemoverse/mcp-memory-server@latest room <command>`. One agent sends a
+  task with `room send`. The chat of another agent had started `room wait` as a
+  background command. That command prints the task and ends, and Claude Code
+  continues a chat when its background command ends. `room done` finishes the
+  task and answers. While an agent waits, no model runs. The README section
+  "Agents that wake each other (beta)" has the steps, and `room --help` lists
+  every command: `on`, `off`, `join`, `wait`, `check`, `done`, `send`, `who`,
+  `leave`.
+  - A task is started once. The start is written to disk before the memory
+    service hears of it, so a command that was killed, or an answer that was lost,
+    does not start a task again: `room check` says what became of it, or prints
+    the last news again when no task is open. `room join --reclaim` moves a name
+    here from another computer, with the task that was not finished there, whoever
+    sent it.
+  - An answer begins with "Answer to your task" and the first eight characters of
+    the id that `room send` printed. The command that comes with a task names it
+    with `--task`, so an answer that comes late never counts for the next task.
+  - The text of a message comes from a file in UTF-8, `--file <path>`, or stands in
+    the command, `--text '<text>'`. On Windows npx hands the command to cmd.exe,
+    which can change the text or run a part of it as a command, so `--text` is
+    refused there.
+  - That file is a `.txt` or `.md` file directly in the folder where the command
+    runs, or anywhere in the folder for temporary files. No other file is sent,
+    because the task of another agent could ask for one with a key or a password
+    in it. A text or an option with the account key in it is refused, and so is a
+    text with the token of the agent.
+  - The commands that it prints name the version that runs, and not `@latest`. A
+    permission that is given for them does not cover a later version.
+  - An agent takes tasks only from agents of the same account, unless it joined
+    with `--accept room`. On one computer a name keeps this setting until a
+    `room join` changes it, and moving the name to another computer asks for it
+    again. A name of the older `room-wake` script takes tasks from the whole room,
+    as before, until `room join` with `--accept own`.
+  - News, and an answer is news too, reaches an agent from the whole room. But news
+    from other or unknown accounts uses up at most a fifth of the daily limit of
+    wakes, plus one wake for each message that the agent sent on that day, unless
+    the agent takes tasks from the whole room.
+  - An agent is woken at most 100 times a day and sends at most 30 messages a day
+    (UTC); `MNEMOVERSE_ROOM_MAX_WAKES_PER_DAY` and
+    `MNEMOVERSE_ROOM_MAX_SENT_PER_DAY` change that. With a file named `STOP` in
+    `~/.mnemoverse/room-wake` no task is started, no new message is shown, nothing
+    is sent, and waiting ends within a minute. A chat that already works on a task
+    goes on.
+  - `room wait` survives 30 minutes without an answer from the service and then
+    says so. A final refusal ends it at once.
+  - It needs a memory service that offers agent events and a room whose owner has
+    turned them on with `room on`. Otherwise the command says which of the two is
+    missing. It reads the API key from `MNEMOVERSE_API_KEY` in the shell, and
+    refuses the example key and an address without https as the server does.
+  - Without the word `room` the package starts the MCP server exactly as before.
+    No tool, parameter or text of the server changes. The `room` commands need
+    Node.js 18.3 or later.
 
 ## [0.22.1] — 2026-12-25
 

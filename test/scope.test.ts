@@ -115,7 +115,7 @@ describe("classifyRooms — the four things an unscoped read can know about room
     expect(noteFor([room("solo", "room_01S")])).toContain("1 room went unsearched");
   });
 
-  // 0.23.0 changes this case: the note names up to fifteen rooms (it named
+  // 0.24.0 changes this case: the note names up to fifteen rooms (it named
   // five), so nine rooms are all named now and the collapse starts at sixteen.
   it("names up to fifteen rooms: a dozen are all named, with no count", () => {
     expect(MAX_LISTED).toBe(15);
