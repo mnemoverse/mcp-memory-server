@@ -47,10 +47,12 @@ import type { ReadScope, RoomScope } from "./scope.js";
  *
  * Supersede in rooms (RC1, owner 2026-12-24): one clause says what
  * `supersedes` does ("marks the old one outdated"), since it now works in a
- * shared room as well. The two recipes (a mistaken mark undone by a new
- * supersede of the current version, with the reason in the text; one concept
- * per stream for the current state) do not fit under the cap and are carried
- * by the `supersedes` description. To make room, "kept" and the effect of a
+ * shared room as well. The recipes do not fit under the cap. The
+ * `supersedes` description keeps only the one for undoing a mistaken mark
+ * (another write with the current version's id); the current-state recipe
+ * (one concept per stream, read with time_basis 'added' and limit 1) moved to
+ * the docs, since a field text describes and names no other tool (0.23.1).
+ * To make room, "kept" and the effect of a
  * rating ("which reorders later reads", stated in memory_feedback's own
  * description) went.
  */

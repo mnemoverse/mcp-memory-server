@@ -582,7 +582,7 @@ const READ_ITEM_OUTPUT = {
     .string()
     .optional()
     .describe(
-      "Id of the memory that replaced this one. Present only on a replaced memory, which a read returns when include_history is true or when the account does not hide replaced memories.",
+      "Id of the memory that superseded this one, which is marked as outdated and stays readable. Present only on such a memory, which a read returns when include_history is true or when the account does not hide superseded memories.",
     ),
 };
 
@@ -1299,9 +1299,11 @@ export function registerMemoryTools(
           .boolean()
           .optional()
           .describe(
-            "Also returns memories that were replaced by a later write; each one is marked with the id that replaced it. " +
-              "History is returned in the domain where the replaced memory is stored. " +
-              "This makes replaced memories eligible to appear under normal ranking and top_k; it is not a promise of the complete history.",
+            "Also returns memories that a later write superseded; each one stays" +
+              ' readable and is marked "superseded by <id>". History is returned in' +
+              " the domain where the superseded memory is stored. This makes" +
+              " superseded memories eligible to appear under normal ranking and" +
+              " top_k; it is not a promise of the complete history.",
           ),
         concept: conceptFilterField(
           "Only memories that carry this concept (at most 200 characters), matched exactly, case included, in the spelling an entry shows, without the quotes. " +
@@ -1695,7 +1697,7 @@ export function registerMemoryTools(
           "It answers 'what happened lately', where a search answers 'what do I know about X': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. " +
           "`since` with the time of the last look and time_basis 'added' gives what is new since then; by default the order follows each entry's event date, or the time it was saved when it has none. " +
           "`concept` narrows the list to entries that carry one concept. The returned cursor continues to older entries. " +
-          "Within one scope the listing is complete, unlike a search: only replaced memories can be missing, when the account hides them. " +
+          "Within one scope the listing is complete, unlike a search: only superseded memories can be missing, when the account hides them. " +
           "A page is also bounded by SIZE: long entries make it shorter than `limit`, with a cursor for the rest, and nothing is dropped. " +
           "A shared room is listed only when its address is given as `domain`: rooms are separate stores, and a call without `domain` never covers them, though it names the live ones (`rooms_not_searched`).",
       inputSchema: {

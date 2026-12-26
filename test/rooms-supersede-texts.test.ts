@@ -57,21 +57,43 @@ beforeEach(() => {
 
 describe("what a model is told about supersede in a room", () => {
   it("no advertised text says a room cannot take supersedes, or that a memory is replaced", async () => {
-    const { tools } = await mcp.client.listTools();
-    const write = tools.find((t) => t.name === "memory_write")!;
-    const read = tools.find((t) => t.name === "memory_read")!;
-    const history = tools.find((t) => t.name === "memory_history")!;
-    const surfaces = [
-      write.description!,
-      (write.inputSchema.properties as Record<string, { description: string }>).supersedes.description,
-      read.description!,
-      history.description!,
-      JSON.stringify(history.outputSchema),
-      JSON.stringify(write.outputSchema),
+    // Every title and description tools/list carries, at every depth of the
+    // input and output schemas, the way test/neutral-wording.test.ts walks
+    // them. The exceptions are texts where "replac" is not about supersede.
+    const NOT_ABOUT_SUPERSEDE: ReadonlyArray<[place: string, words: string]> = [
+      // memory_graph depth: an explicit min_weight replaces the default edge floor.
+      ["memory_graph input.properties.depth", "replaces that floor"],
     ];
-    for (const text of surfaces) {
-      expect(text).not.toMatch(/not supported in shared rooms|cannot be replaced|no history/i);
-      expect(text).not.toMatch(/\breplac/i);
+    const strings = (node: unknown, path: string): Array<[string, string]> => {
+      if (typeof node === "string") return [[path, node]];
+      if (Array.isArray(node)) return node.flatMap((v, i) => strings(v, `${path}[${i}]`));
+      if (node === null || typeof node !== "object") return [];
+      return Object.entries(node).flatMap(([k, v]) =>
+        k === "title" || k === "description" || typeof v === "object"
+          ? strings(v, path === "" ? k : `${path}.${k}`)
+          : [],
+      );
+    };
+    const { tools } = await mcp.client.listTools();
+    const texts = tools.flatMap((tool) =>
+      [
+        ...strings({ title: tool.title, description: tool.description }, ""),
+        ...strings(tool.annotations ?? {}, "annotations"),
+        ...strings(tool.inputSchema, "input"),
+        ...strings(tool.outputSchema ?? {}, "output"),
+      ].map(([at, text]): [string, string] => [`${tool.name} ${at}`, text]),
+    );
+    const isException = (place: string, text: string) =>
+      NOT_ABOUT_SUPERSEDE.some(([p, words]) => place.startsWith(p) && text.includes(words));
+    // The walk reaches the texts this file is about.
+    expect(texts.some(([at]) => at === "memory_write input.properties.supersedes.description")).toBe(true);
+    expect(texts.some(([at]) => at.startsWith("memory_history output."))).toBe(true);
+    for (const [place, words] of NOT_ABOUT_SUPERSEDE) {
+      expect(texts.some(([at, text]) => at.startsWith(place) && text.includes(words)), place).toBe(true);
+    }
+    for (const [place, text] of texts) {
+      expect(text, place).not.toMatch(/not supported in shared rooms|cannot be replaced|no history/i);
+      if (!isException(place, text)) expect(text, place).not.toMatch(/\breplac/i);
     }
   });
 

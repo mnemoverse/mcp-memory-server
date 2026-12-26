@@ -112,6 +112,11 @@ replacement.
   another tool or tells the reader what to do. The advice on one concept per
   stream for a current state is guidance across tools, so it is not in a field
   text.
+- **No advertised text says "replaced" for a superseded memory.** The
+  `memory_read` `include_history` description, the `superseded_by` field of
+  the read item, and the `memory_list_recent` description ("only superseded
+  memories can be missing") say "superseded"; a test walks every title and
+  description in `tools/list`.
 - **The server instructions** say what `supersedes` does: "To correct a
   memory, write a fresh one; supersedes marks the old one outdated." To stay
   within their 800 characters, "kept" and the effect of a rating went from them
