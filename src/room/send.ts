@@ -63,11 +63,11 @@ const identity = ({ ino, birthtimeNs }: BigIntStats): string => `${ino} ${birtht
 /** `null`: the file was looked at, and another one was there when it was opened. */
 function readAllowed(file: string): Buffer | null | undefined {
   const path = real(file);
-  const seen = identity(lstatSync(path, { bigint: true }));
-  if (!forSending(path)) return undefined;
+  const seen = lstatSync(path, { bigint: true });
+  if (!seen.isFile() || !forSending(path)) return undefined; // opening a pipe would wait for ever
   const fd = openSync(path, "r");
   try {
-    const same = identity(fstatSync(fd, { bigint: true })) === seen && real(path) === path;
+    const same = identity(fstatSync(fd, { bigint: true })) === identity(seen) && real(path) === path;
     return same ? readFileSync(fd) : null;
   } finally {
     closeSync(fd);

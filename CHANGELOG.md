@@ -56,7 +56,7 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
-## [0.23.0] — 2026-12-25
+## [0.23.0] — 2026-12-26
 
 Minor: a command line is added beside the MCP server. No tool, parameter, output
 field, annotation or text of the server changes, and without the word `room` the

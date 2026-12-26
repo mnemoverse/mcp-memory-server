@@ -435,6 +435,11 @@ describe("a file whose text is sent", () => {
     await refused(join(desk.agents, "builder.json")); // it holds the token of the agent
   });
 
+  it("is not a folder or something else that has the name of a text", async () => {
+    mkdirSync(join(project, "answer.txt"));
+    await refused(join(project, "answer.txt"));
+  });
+
   it("is not a text in a folder below or above, or in another one", async () => {
     await refused(put(project, "secrets", "keys.txt"));
     const beside = `${project}-2`;
