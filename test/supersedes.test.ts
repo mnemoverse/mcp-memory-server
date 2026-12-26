@@ -435,7 +435,12 @@ describe("memory_read: include_history", () => {
     expect(readRequestBody({ query: "q" })).not.toHaveProperty("include_history");
   });
 
-  it("shows 'replaced by <id>' and carries superseded_by on a replaced revision", async () => {
+  // 0.24.0 changes two expectations of this case: the mark reads "superseded
+  // by" (it read "replaced by") and says the time this entry was in force
+  // (0.24.0; an entry without a date says only how it ended); and an item that superseded others now carries `supersedes` in
+  // structuredContent and prints it, naming the earlier entry that holds it
+  // (the item did not declare the field before).
+  it("shows 'superseded by <id>' and carries superseded_by on a superseded revision", async () => {
     mcp.on(READ, {
       items: [
         { atom_id: ID_A, content: "old fact", domain: "general", superseded_by: ID_B },
@@ -445,12 +450,17 @@ describe("memory_read: include_history", () => {
     });
     const r = await mcp.call("memory_read", { query: "fact", include_history: true });
     expect(r.isError).toBeFalsy();
-    expect(r.text).toContain(`id: ${ID_A}\n   replaced by ${ID_B}`);
-    expect(r.text.match(/replaced by/g)).toHaveLength(1);
+    expect(r.text).toContain(
+      `id: ${ID_A}\n   superseded by ${ID_B}: this entry was in force until that one was saved`,
+    );
+    expect(r.text).toContain(`id: ${ID_B}\n   supersedes ${ID_A} (entry 1)`);
+    expect(r.text.match(/superseded by/g)).toHaveLength(1);
+    expect(r.text).not.toContain("replaced by");
     const structured = r.structuredContent as { items: Array<Record<string, unknown>> };
     expect(structured.items[0].superseded_by).toBe(ID_B);
+    expect(structured.items[0]).not.toHaveProperty("current");
     expect(structured.items[1]).not.toHaveProperty("superseded_by");
-    expect(structured.items[1]).not.toHaveProperty("supersedes");
+    expect(structured.items[1].supersedes).toEqual([ID_A]);
   });
 
   it("treats a null, empty or non-string superseded_by as absent, and shows a non-UUID id", async () => {
@@ -464,8 +474,9 @@ describe("memory_read: include_history", () => {
       search_time_ms: 1,
     });
     const r = await mcp.call("memory_read", { query: "q" });
-    expect(r.text.match(/replaced by/g)).toHaveLength(1);
-    expect(r.text).toContain("replaced by atom_8");
+    // "superseded by" since 0.24.0 (it read "replaced by").
+    expect(r.text.match(/superseded by/g)).toHaveLength(1);
+    expect(r.text).toContain("superseded by atom_8: this entry was in force until that one was saved");
     const items = (r.structuredContent as { items: Array<Record<string, unknown>> }).items;
     expect(items.map((i) => i.superseded_by)).toEqual([undefined, undefined, undefined, "atom_8"]);
   });
