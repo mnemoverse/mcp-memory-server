@@ -76,11 +76,21 @@ describe("memory_write: the supersedes parameter in tools/list", () => {
     expect(prop.minItems).toBe(1);
     expect(prop.maxItems).toBe(32);
     expect(write.inputSchema.required).toEqual(["content"]);
+    // Changed with supersede in rooms (RC1): the description said "corrects
+    // or replaces", "marked as replaced", and "Not supported in shared rooms
+    // (xroom: domains)". It now says they are marked as outdated and stay
+    // readable, who can mark in a room, and how a mistaken mark is undone.
     expect(prop.description).toContain(
-      "The memory_id values of memories that this write corrects or replaces, once they are known to be outdated or wrong.",
+      "The memory_id values of memories that this write corrects, once they are known to be outdated or wrong. They are marked as outdated (superseded) and stay readable: nothing is deleted.",
     );
-    expect(prop.description).toContain("Not supported in shared rooms (xroom: domains).");
-    expect(prop.description).toContain("marked as replaced and stay readable as history");
+    expect(prop.description).not.toContain("Not supported in shared rooms");
+    expect(prop.description).not.toMatch(/\breplac/i);
+    expect(prop.description).toContain(
+      "In a shared room any member who can write there can mark any of its memories; a memory service that has not switched this on for the room refuses the write and stores nothing.",
+    );
+    expect(prop.description).toContain(
+      "A mistaken mark is undone by another write: the text that stands, with the current version's id here, and its text says why the mark was a mistake.",
+    );
     expect(prop.items).toMatchObject({ type: "string", minLength: 1 });
     expect(prop.items).not.toHaveProperty("format");
   });
@@ -88,8 +98,10 @@ describe("memory_write: the supersedes parameter in tools/list", () => {
   it("states in the tool description that the parameter exists", async () => {
     const { tools } = await mcp.client.listTools();
     const write = tools.find((t) => t.name === "memory_write")!;
+    // Changed with supersede in rooms (RC1): it said "marked as replaced and
+    // kept as history".
     expect(write.description).toContain(
-      "A correction is a new memory: with `supersedes` the earlier one is marked as replaced and kept as history, without it both stay as they are.",
+      "A correction is a new memory: with `supersedes` the earlier one is marked as outdated and stays readable, without it both stay as they are.",
     );
   });
 
@@ -137,7 +149,7 @@ describe("memory_write: ids are opaque strings (OD-7), not UUIDs", () => {
     const r = await mcp.call("memory_write", { content: "x", supersedes: ["atom_7"] });
     expect(r.isError).toBeFalsy();
     expect(mcp.requestTo(WRITE).body).toMatchObject({ supersedes: ["atom_7"] });
-    expect(r.text).toContain("Replaced: atom_7");
+    expect(r.text).toContain("Marked as outdated (superseded, still readable): atom_7");
     expect((r.structuredContent as { superseded: string[] }).superseded).toEqual(["atom_7"]);
   });
 
@@ -174,11 +186,14 @@ describe("memory_write: supersedes reaches the wire exactly when passed", () => 
 });
 
 describe("memory_write: the superseded answer", () => {
-  it("names the replaced ids in the text and in structuredContent", async () => {
+  // The line read "Replaced: <ids>" until supersede in rooms (RC1).
+  it("names the marked ids in the text and in structuredContent", async () => {
     mcp.on(WRITE, { ...stored, superseded: [ID_A, ID_B] });
     const r = await mcp.call("memory_write", { content: "x", supersedes: [ID_A, ID_B] });
     expect(r.isError).toBeFalsy();
-    expect(r.text).toBe(`Stored (importance: 0.80). ID: ${NEW_ID}\nReplaced: ${ID_A}, ${ID_B}`);
+    expect(r.text).toBe(
+      `Stored (importance: 0.80). ID: ${NEW_ID}\nMarked as outdated (superseded, still readable): ${ID_A}, ${ID_B}`,
+    );
     expect(r.structuredContent).toEqual({
       stored: true,
       memory_id: NEW_ID,
@@ -199,11 +214,14 @@ describe("memory_write: the superseded answer", () => {
   it("normalises control characters in an id and drops entries that are empty or not strings", async () => {
     mcp.on(WRITE, { ...stored, superseded: [ID_A, "b\nc\u202e", "", 7, null] });
     const r = await mcp.call("memory_write", { content: "x", supersedes: [ID_A] });
-    expect(r.text).toBe(`Stored (importance: 0.80). ID: ${NEW_ID}\nReplaced: ${ID_A}, b c`);
+    expect(r.text).toBe(
+      `Stored (importance: 0.80). ID: ${NEW_ID}\nMarked as outdated (superseded, still readable): ${ID_A}, b c`,
+    );
     expect((r.structuredContent as { superseded: string[] }).superseded).toEqual([ID_A, "b c"]);
   });
 
-  it("a refused write says nothing was replaced", async () => {
+  // "Nothing was replaced either" until supersede in rooms (RC1).
+  it("a refused write says no memory was marked as outdated", async () => {
     mcp.on(WRITE, {
       stored: false,
       atom_id: null,
@@ -213,14 +231,16 @@ describe("memory_write: the superseded answer", () => {
     });
     const r = await mcp.call("memory_write", { content: "x", supersedes: [ID_A] });
     expect(r.text).toContain("NOT STORED");
-    expect(r.text).toContain("Nothing was replaced either");
+    expect(r.text).toContain("No memory was marked as outdated either");
     expect(r.structuredContent).not.toHaveProperty("superseded");
   });
 });
 
 describe("memory_write: requested ids the answer does not confirm", () => {
+  // "Not confirmed as replaced: …; they may still appear in reads." until
+  // supersede in rooms (RC1): every outdated memory still appears in reads.
   const NOTE = (idsText: string) =>
-    `\nNot confirmed as replaced: ${idsText}; they may still appear in reads.`;
+    `\nNot confirmed as marked outdated: ${idsText}; they may still read as current.`;
   const base = `Stored (importance: 0.80). ID: ${NEW_ID}`;
 
   it("a missing superseded array: every requested id is unconfirmed", async () => {
@@ -238,10 +258,12 @@ describe("memory_write: requested ids the answer does not confirm", () => {
     expect(r.structuredContent).not.toHaveProperty("superseded");
   });
 
-  it("a partial list: Replaced names the confirmed, the note names the rest", async () => {
+  it("a partial list: the mark names the confirmed, the note names the rest", async () => {
     mcp.on(WRITE, { ...stored, superseded: [ID_A] });
     const r = await mcp.call("memory_write", { content: "x", supersedes: [ID_A, ID_B] });
-    expect(r.text).toBe(`${base}\nReplaced: ${ID_A}${NOTE(ID_B)}`);
+    expect(r.text).toBe(
+      `${base}\nMarked as outdated (superseded, still readable): ${ID_A}${NOTE(ID_B)}`,
+    );
     expect((r.structuredContent as { superseded: string[] }).superseded).toEqual([ID_A]);
   });
 
@@ -262,7 +284,11 @@ describe("memory_write: requested ids the answer does not confirm", () => {
 });
 
 describe("memory_write: core's refusals of a supersede write, in core's own shapes", () => {
-  it("400 for a room domain: replacing is not supported in a room", async () => {
+  // Until supersede in rooms (RC1) this said that replacing is not supported in
+  // a room. The 400 is unchanged byte for byte where the service has not
+  // switched marking on for the room (core C2), and from a service before C2,
+  // so its text now says exactly that.
+  it("400 for a room domain: marking is not switched on for this room", async () => {
     mcp.on(
       WRITE,
       mnemoError(
@@ -278,12 +304,16 @@ describe("memory_write: core's refusals of a supersede write, in core's own shap
     });
     expect(r.isError).toBe(true);
     expect(r.text).toContain(
-      "In a shared room a correction is written next to the old memory; replacing is not supported.",
+      "This memory service has not switched on `supersedes` for this shared room, so its memories cannot be marked as outdated here.",
     );
-    expect(r.text).toContain("nothing was replaced");
+    expect(r.text).toContain("nothing was stored and no memory was marked as outdated (400)");
+    expect(r.text).toContain("Write the correction again WITHOUT `supersedes`");
+    expect(r.text).not.toMatch(/not supported|\breplac/i);
   });
 
-  it("404: names the target and says it is not in this account's memory", async () => {
+  // "not found in this account's memory" until supersede in rooms (RC1): a
+  // write into a room looks its targets up in the room.
+  it("404: names the target and says it is not where the write went", async () => {
     mcp.on(
       WRITE,
       mnemoError("NOT_FOUND", `Supersede target ${ID_A} not found`, 404, {
@@ -294,14 +324,19 @@ describe("memory_write: core's refusals of a supersede write, in core's own shap
     const r = await mcp.call("memory_write", { content: "x", supersedes: [ID_B, ID_A] });
     expect(r.isError).toBe(true);
     expect(r.text).toContain(ID_A);
-    expect(r.text).toContain("not found in this account's memory");
+    expect(r.text).toContain(
+      "was not found where this write went (your own memory, or the shared room passed as domain)",
+    );
     expect(r.text).not.toContain(ID_B);
     // No raw body tail: details are not echoed beyond the named fields.
     expect(r.text).not.toContain("Raw detail");
     expect(r.text).not.toContain("req_test");
   });
 
-  it("409 already replaced: names the target, the reason and what replaced it", async () => {
+  // Until supersede in rooms (RC1): "already replaced by X … supersedes set to
+  // X". Now: already marked, X superseded it, memory_history for the current
+  // version, and how a mistaken mark is undone.
+  it("409 already marked: names the target, the reason and what superseded it", async () => {
     mcp.on(
       WRITE,
       mnemoError("CONFLICT", "target already superseded", 409, {
@@ -315,13 +350,16 @@ describe("memory_write: core's refusals of a supersede write, in core's own shap
     expect(r.text).toContain(ID_A);
     expect(r.text).toContain("already_superseded");
     expect(r.text).toContain(
-      `already replaced by ${ID_B}. Read that memory first; if it is also outdated, write the correction with supersedes set to ${ID_B}.`,
+      `It is already marked: ${ID_B} superseded it. Read that memory first (memory_history shows its revisions and which one is current); if it is also outdated, write the correction with supersedes set to the current version.`,
+    );
+    expect(r.text).toContain(
+      "To undo a mark made by mistake, write the text that should stand the same way, with the reason in the text.",
     );
     expect(r.text).not.toContain("replace that one instead");
     expect(r.text).not.toContain("Raw detail");
   });
 
-  it("409 without superseded_by: no 'replaced by' clause", async () => {
+  it("409 without superseded_by: no 'superseded it' clause", async () => {
     mcp.on(
       WRITE,
       mnemoError("CONFLICT", "target cannot be superseded", 409, {
@@ -332,7 +370,7 @@ describe("memory_write: core's refusals of a supersede write, in core's own shap
     const r = await mcp.call("memory_write", { content: "x", supersedes: [ID_A] });
     expect(r.text).toContain(ID_A);
     expect(r.text).toContain("cross_domain");
-    expect(r.text).not.toContain("replaced by");
+    expect(r.text).not.toContain("superseded it");
   });
 
   it("prints no field of details beyond the three it names", () => {
@@ -373,7 +411,7 @@ describe("memory_write: core's refusals of a supersede write, in core's own shap
     });
     expect(text).toContain(ID_A);
     expect(text).toContain("Reason: already superseded.");
-    expect(text).toContain("already replaced by atom_9.");
+    expect(text).toContain("It is already marked: atom_9 superseded it.");
     expect(text).not.toMatch(/[\n\u202e]/);
   });
 
@@ -394,7 +432,7 @@ describe("memory_write: core's refusals of a supersede write, in core's own shap
     for (const [status, body] of cases) {
       const text = explainApiFailure({ status, method: "POST", path: "/memory/write", body });
       expect(text).toContain("Raw detail");
-      expect(text).not.toContain("nothing was replaced");
+      expect(text).not.toContain("no memory was marked as outdated");
     }
   });
 });
@@ -411,9 +449,14 @@ describe("memory_read: include_history", () => {
     expect(prop.description).toContain("not a promise of the complete history");
     // What a write does to the earlier memory is memory_write's to say (above);
     // this one says what a read then shows. Never says always hidden, and
-    // promises no more than include_history does.
+    // promises no more than include_history does. Changed with supersede in
+    // rooms (RC1): it said "a replaced version is marked as such, and is left
+    // out when the account hides replaced memories"; a room never hides.
     expect(read.description).toContain(
-      "a replaced version is marked as such, and is left out when the account hides replaced memories, unless include_history is set",
+      "A corrected memory can come back in its earlier wording too: it is marked as outdated and stays readable.",
+    );
+    expect(read.description).toContain(
+      "It is left out only when the account hides superseded memories and include_history is not set; a shared room does not hide them",
     );
     expect(read.description).not.toContain("not deleted or hidden");
     expect(read.description).not.toMatch(/always hidden|are hidden by default/i);

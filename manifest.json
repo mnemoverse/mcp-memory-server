@@ -56,7 +56,7 @@
     },
     {
       "name": "memory_history",
-      "description": "Reads the saved revisions of one memory, oldest to newest: what each said, when it was saved, which memories it replaced, and which one is current. It applies when the user asks what a memory said before or when it changed. Takes the memory_id of any of its revisions. The history can be incomplete: `dangling` lists revisions that are no longer available, `truncated` is true when the service stopped before the whole history was read. In both cases it is possible that no revision is marked as current. In a long history the text leaves out the wording of the oldest revisions. Covers the user's own memories only, not entries in shared rooms. Read-only."
+      "description": "Reads the saved revisions of one memory, oldest to newest: what each said, when it was saved, which agent wrote it when the service records that, which memories it superseded, and which one is current. It applies when the user asks what a memory said before or when it changed. Takes the memory_id of any of its revisions; a memory in a shared room also needs the room's address as `domain`. The history can be incomplete: `dangling` lists revisions that are no longer available, `truncated` is true when the service stopped before the whole history was read. In both cases it is possible that no revision is marked as current. In a long history the text leaves out the wording of the oldest revisions. A superseded memory is kept and stays readable, marked as outdated. Read-only."
     },
     {
       "name": "memory_invite_to_room",
@@ -68,7 +68,7 @@
     },
     {
       "name": "memory_list_recent",
-      "description": "Lists the newest memories first, without a search query. It answers 'what happened lately', where a search answers 'what do I know about X': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. `since` with the time of the last look and time_basis 'added' gives what is new since then; by default the order follows each entry's event date, or the time it was saved when it has none. `concept` narrows the list to entries that carry one concept. The returned cursor continues to older entries. Within one scope the listing is complete, unlike a search: only replaced memories can be missing, when the account hides them. A page is also bounded by SIZE: long entries make it shorter than `limit`, with a cursor for the rest, and nothing is dropped. A shared room is listed only when its address is given as `domain`: rooms are separate stores, and a call without `domain` never covers them, though it names the live ones (`rooms_not_searched`)."
+      "description": "Lists the newest memories first, without a search query. It answers 'what happened lately', where a search answers 'what do I know about X': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. `since` with the time of the last look and time_basis 'added' gives what is new since then; by default the order follows each entry's event date, or the time it was saved when it has none. `concept` narrows the list to entries that carry one concept. The returned cursor continues to older entries. Within one scope the listing is complete, unlike a search: only superseded memories can be missing, when the account hides them. A page is also bounded by SIZE: long entries make it shorter than `limit`, with a cursor for the rest, and nothing is dropped. A shared room is listed only when its address is given as `domain`: rooms are separate stores, and a call without `domain` never covers them, though it names the live ones (`rooms_not_searched`)."
     },
     {
       "name": "memory_list_rooms",
@@ -76,7 +76,7 @@
     },
     {
       "name": "memory_read",
-      "description": "Searches long-term memory for user preferences, past decisions, project setup, people, or earlier context. The memory persists across sessions and across every AI tool the user has connected. It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. Returns matches ranked by relevance (or newest-first with order_by: 'recency'), each with its id. A corrected memory can come back in its earlier wording too: a replaced version is marked as such, and is left out when the account hides replaced memories, unless include_history is set. No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API."
+      "description": "Searches long-term memory for user preferences, past decisions, project setup, people, or earlier context. The memory persists across sessions and across every AI tool the user has connected. It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. Returns matches ranked by relevance (or newest-first with order_by: 'recency'), each with its id. A corrected memory can come back in its earlier wording too: it is marked as outdated and stays readable. It is left out only when the account hides superseded memories and include_history is not set; a shared room does not hide them. No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API."
     },
     {
       "name": "memory_stats",
@@ -84,7 +84,7 @@
     },
     {
       "name": "memory_write",
-      "description": "Stores a long-term memory that persists across sessions and across every AI tool the user has connected to Mnemoverse. Suited to durable information: a stated preference, a decision, a fact about people, roles or project setup, a lesson learned; transient chatter that only matters this turn does not belong here. Not for passwords, API keys, payment data, MFA codes, government IDs, or health records. The result says whether the memory was stored. The hosted service refuses a write as a duplicate only when its exact text is already saved in the same domain, and then names that memory. A correction is a new memory: with `supersedes` the earlier one is marked as replaced and kept as history, without it both stay as they are."
+      "description": "Stores a long-term memory that persists across sessions and across every AI tool the user has connected to Mnemoverse. Suited to durable information: a stated preference, a decision, a fact about people, roles or project setup, a lesson learned; transient chatter that only matters this turn does not belong here. Not for passwords, API keys, payment data, MFA codes, government IDs, or health records. The result says whether the memory was stored. The hosted service refuses a write as a duplicate only when its exact text is already saved in the same domain, and then names that memory. A correction is a new memory: with `supersedes` the earlier one is marked as outdated and stays readable, without it both stay as they are."
     },
     {
       "name": "vault_list",

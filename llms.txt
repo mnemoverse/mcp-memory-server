@@ -16,10 +16,10 @@ Parameters:
 - content (string, required): The memory to store — what happened, what was learned. 1-10000 chars.
 - concepts (string[], optional): Key concepts for linking related memories. Example: ["deploy", "friday", "staging"]
 - domain (string, optional): Namespace to organize memories. Example: "engineering", "user:alice"
-- supersedes (string[], optional): memory_id values of memories this write corrects or replaces, 1-32 distinct ids. Use only for memories you have checked are outdated or wrong; the replaced memories stay recoverable with include_history. Not supported in shared rooms (xroom: domains).
+- supersedes (string[], optional): memory_id values of memories this write corrects, 1-32 distinct ids. They are marked as outdated (superseded) and stay readable; nothing is deleted. Use only for memories you have checked are outdated or wrong. In a shared room any member who can write there can mark any of its memories; a memory service that has not switched this on for the room refuses the write and stores nothing. A mistaken mark is undone the same way: write the text that should stand, with the current version's id in supersedes and the reason in the text. For a current state, give each stream its own concept and read it with memory_list_recent (concept, time_basis "added", limit 1).
 - occurred_at (ISO-8601 string, optional): when a one-time event happened, as a full date or instant, e.g. "2026-11-04"; no offset = UTC. Only when the exact day is known; for an event earlier today, only with a stated time. Omit it when only a month or year is known, for a fact that is still true, and for plans, and put those dates in content: a value more than 5 minutes in the future, or before 1970, is refused. It cannot be changed later; created_at still records when the memory was saved.
 
-Returns: {stored: boolean, memory_id: string|null, importance: number, reason: string}, plus superseded (the ids this write replaced) when `supersedes` replaced any. The hosted service refuses a write as a duplicate only when its exact text is already saved in the same domain: stored is then false, reason is "exact_duplicate", importance is absent, and duplicate_of is the id of the memory that holds the text.
+Returns: {stored: boolean, memory_id: string|null, importance: number, reason: string}, plus superseded (the ids this write marked as outdated) when `supersedes` marked any. The hosted service refuses a write as a duplicate only when its exact text is already saved in the same domain: stored is then false, reason is "exact_duplicate", importance is absent, and duplicate_of is the id of the memory that holds the text.
 
 ### memory_read
 Search memories by natural language query. Returns most relevant stored memories ranked by relevance.
@@ -38,12 +38,13 @@ Parameters:
 Returns: List of memories ranked best-match-first (no numeric score is shown) with content, concepts, domain, author tag, created_at, occurred_at when the write gave one (the line then reads "happened <date> · saved <date>"), and id (pass ids to memory_feedback). To correct a wrong or stale memory, write a fresh one with memory_write — deleting an individual personal memory is a REST API operation, not available through this server.
 
 ### memory_history
-Read the saved revisions of one memory, oldest to newest: what each said, when it was saved, which memories it replaced, and which one is current. For what a memory said before, or when it changed. The history can be incomplete, and the answer says so. A replaced memory is kept, not deleted, even when reads hide it. Covers your own memories only, not entries in shared rooms. Read-only.
+Read the saved revisions of one memory, oldest to newest: what each said, when it was saved, which agent wrote it when the service records that, which memories it superseded, and which one is current. For what a memory said before, or when it changed. The history can be incomplete, and the answer says so. A superseded memory is kept and stays readable, marked as outdated. Read-only.
 
 Parameters:
 - memory_id (string, required): The memory_id of any revision, exactly as a result shows it (the id: line). 1-200 chars.
+- domain (string, optional): for a memory in a shared room, the room's address (xroom:...). Omit it for your own memories. A memory service that does not serve the history of room memories answers 404.
 
-Returns: revisions, oldest to newest, each with memory_id, content, domain, concepts, created_at, supersedes (the ids it replaced), superseded_by and is_current; dangling, the ids this history points to that are no longer available; and truncated, true when the service stopped before the whole history was read. When the revision that replaced the last one is no longer available, none is current. In a long history the text leaves out the content of the oldest revisions and says so; the structured result carries all of it.
+Returns: revisions, oldest to newest, each with memory_id, content, domain, concepts, created_at, author (the agent, when recorded; never the human principal), supersedes (the ids it superseded), superseded_by and is_current; dangling, the ids this history points to that are no longer available; and truncated, true when the service stopped before the whole history was read. When the revision that superseded the last one is no longer available, none is current. In a long history the text leaves out the content of the oldest revisions and says so; the structured result carries all of it.
 
 ### memory_list_recent
 

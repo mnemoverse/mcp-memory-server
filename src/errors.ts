@@ -230,7 +230,7 @@ export interface ErrorEnvelope {
    * that is not core's cannot smuggle prose through it. Never defaulted.
    */
   failedTargetId?: string;
-  /** `details.superseded_by` on the same 409 (the target is already replaced
+  /** `details.superseded_by` on the same 409 (the target is already marked
    *  by this atom), UUID-validated for the same reason. */
   supersededBy?: string;
   /**
@@ -879,13 +879,26 @@ function explain404(f: ApiFailure, env: ErrorEnvelope): string {
     );
   }
   if (env.code !== undefined && isChainRead(f)) {
-    // Core answers the same for an unknown id, another account's, a secret's
-    // and a room entry's: the chain is looked up in the caller's own store.
+    // Without `domain` core looks the id up in the caller's own store, and
+    // answers the same for an unknown id, another account's, a secret's and a
+    // room entry's. With a room address (core C3) it answers 404 as well to a
+    // caller who is not a member, so as not to say whether the room exists;
+    // a service from before C3 ignores the parameter and looks in the
+    // caller's own store.
+    if (chainReadNamesDomain(f)) {
+      return (
+        "Mnemoverse: no memory with this id where this call looked (404). With " +
+        "a room address as domain: the id is not a memory of that room, you are " +
+        "not a member of it, or this memory service does not serve the history " +
+        "of room memories yet. With any other domain the id was looked up in " +
+        "your own memory. Pass the id exactly as a result shows it, and a room's " +
+        "address exactly as memory_list_rooms shows it. Do not retry the same request."
+      );
+    }
     return (
       "Mnemoverse: no memory with this id in this account (404). Pass the id " +
-      "exactly as a result shows it. The id of an entry in a shared room is not " +
-      "found here either: such an entry cannot be replaced, so it has no " +
-      "history. Do not retry the same id."
+      "exactly as a result shows it. For a memory in a shared room, pass the " +
+      "room's address as domain too. Do not retry the same id."
     );
   }
   if (env.code === undefined) {
@@ -1123,9 +1136,18 @@ export function explainApiFailure(f: ApiFailure, wording?: Wording): string {
   return resolved.rawDetail ? `${guidance}\n\n${rawDetail(f)}` : guidance;
 }
 
-/** memory_history's request, `GET /memory/atoms/{id}/chain`. */
+/** Does a chain read's query name a domain? Read with URLSearchParams, not a
+ *  pattern: the path is the caller's own text, and a backtracking pattern over
+ *  it is a slow-input risk (CodeQL js/polynomial-redos). */
+function chainReadNamesDomain(f: ApiFailure): boolean {
+  const q = f.path.indexOf("?");
+  return q !== -1 && new URLSearchParams(f.path.slice(q + 1)).has("domain");
+}
+
+/** memory_history's request, `GET /memory/atoms/{id}/chain`, with a query
+ *  when it names a room (core C3). */
 function isChainRead(f: ApiFailure): boolean {
-  return f.method === "GET" && /^\/memory\/atoms\/[^/]+\/chain$/.test(f.path);
+  return f.method === "GET" && /^\/memory\/atoms\/[^/?]+\/chain(?:\?[^/]*)?$/.test(f.path);
 }
 
 /** Core's validation 400 on a write whose ONLY refused argument is the event
@@ -1409,12 +1431,18 @@ export class UnreadableBodyError extends Error {
  *
  *  - 400, message "supersedes is not supported for room (xroom:) domains …":
  *    matched on that phrase, since the 400 carries no `details` and a bare
- *    400 on /memory/write is any validation error.
+ *    400 on /memory/write is any validation error. Since core C2 a room can
+ *    take `supersedes` where the service switched it on
+ *    (`ROOM_SUPERSEDE_ENABLED`, `ROOM_SUPERSEDE_ROOMS`), and everywhere else
+ *    the 400 is byte for byte the old one, so the phrase still matches: it now
+ *    means "not switched on for this room", which is also true of a service
+ *    from before C2.
  *  - 404, `details.failed_target_id`, reason "not_found": the target is not in
- *    the caller's organisation. Core answers the same for another tenant's
- *    atom, so "not found in this account's memory" is all that is known.
+ *    the store the write went to (the caller's own, or the room named by
+ *    `domain`). Core answers the same for another tenant's atom.
  *  - 409, `details.failed_target_id` and `details.reason`, and
- *    `details.superseded_by` when the target is already replaced.
+ *    `details.superseded_by` when the target is already marked. Reason
+ *    `device_entry` (core C2): the room device protocol wrote the target.
  *
  * A 404/409 is claimed only when `failed_target_id` is present: the room-join
  * and room-create 409s and every other 404 have none, and stay as they were.
@@ -1423,32 +1451,43 @@ function explainSupersedeFailure(f: ApiFailure, env: ErrorEnvelope): string | un
   if (f.method !== "POST" || f.path !== "/memory/write") return undefined;
   if (f.status === 400 && has(env.message, "supersedes is not supported for room")) {
     return (
-      "Mnemoverse: nothing was stored and nothing was replaced (400). In a shared " +
-      "room a correction is written next to the old memory; replacing is not " +
-      "supported. Write the correction again WITHOUT `supersedes`, or write it " +
-      "to a domain of your own."
+      "Mnemoverse: nothing was stored and no memory was marked as outdated (400). " +
+      "This memory service has not switched on `supersedes` for this shared room, " +
+      "so its memories cannot be marked as outdated here. Write the correction " +
+      "again WITHOUT `supersedes`: it is stored next to the earlier memory, and " +
+      "memory_list_recent lists the newest first."
     );
   }
   const target = env.failedTargetId;
   if (target === undefined) return undefined;
   if (f.status === 404) {
     return (
-      `Mnemoverse: nothing was stored and nothing was replaced (404). Memory ${target} ` +
-      "was not found in this account's memory, so it cannot be replaced. Check the " +
-      "id (the `id:` line of a memory_read result) and write again with the right " +
-      "one, or without `supersedes`."
+      `Mnemoverse: nothing was stored and no memory was marked as outdated (404). ` +
+      `Memory ${target} was not found where this write went (your own memory, or ` +
+      "the shared room passed as domain); a memory can be marked only where it is " +
+      "stored. Check the id (the `id:` line of a result) and the domain, and write " +
+      "again, or without `supersedes`."
     );
   }
   if (f.status === 409) {
     const reason = structuredText(env.reason, 80);
+    if (reason === "device_entry") {
+      return (
+        `Mnemoverse: nothing was stored and no memory was marked as outdated (409). ` +
+        `Memory ${target} was written by a room device, whose protocol stops ` +
+        "recognising an entry once it is marked, so it cannot be marked as " +
+        "outdated. Write the correction again WITHOUT `supersedes`."
+      );
+    }
     const why = reason === undefined ? "" : ` Reason: ${reason}.`;
     const by =
       env.supersededBy === undefined
         ? ""
-        : ` It is already replaced by ${env.supersededBy}. Read that memory first; if it is also outdated, write the correction with supersedes set to ${env.supersededBy}.`;
+        : ` It is already marked: ${env.supersededBy} superseded it. Read that memory first (memory_history shows its revisions and which one is current); if it is also outdated, write the correction with supersedes set to the current version. To undo a mark made by mistake, write the text that should stand the same way, with the reason in the text.`;
     return (
-      `Mnemoverse: nothing was stored and nothing was replaced (409). Memory ${target} ` +
-      `could not be replaced.${why}${by} Retrying the same request will conflict again.`
+      `Mnemoverse: nothing was stored and no memory was marked as outdated (409). ` +
+      `Memory ${target} could not be marked.${why}${by} Retrying the same request ` +
+      "will conflict again."
     );
   }
   return undefined;
