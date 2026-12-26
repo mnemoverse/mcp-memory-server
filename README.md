@@ -474,10 +474,10 @@ Then it runs a `wait` of its own, also as a background command, and the answer w
 npx -y @mnemoverse/mcp-memory-server@latest room wait --as builder
 ```
 
-**5. The chat that was woken does the task and answers.** Then it waits again, as in step 3. The command that came with the task names it as well, with `--task`, so an answer that comes late never counts for the next task.
+**5. The chat that was woken does the task and answers.** Then it waits again, as in step 3. The command for the answer comes with the task. Its `--task` names that task, so an answer that comes late never counts for the next one.
 
 ```bash
-npx -y @mnemoverse/mcp-memory-server@latest room done --as reviewer --file room-answer-reviewer.txt
+npx -y @mnemoverse/mcp-memory-server@latest room done --as reviewer --task <event> --file room-answer-reviewer.txt
 ```
 
 After each step the command prints what to run next. `room check` says after an interruption what became of the task, or what the last news was, and `room --help` lists everything.

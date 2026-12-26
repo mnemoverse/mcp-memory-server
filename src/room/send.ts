@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
   closeSync,
+  constants,
   existsSync,
   fstatSync,
   lstatSync,
@@ -63,11 +64,14 @@ const identity = ({ ino, birthtimeNs }: BigIntStats): string => `${ino} ${birtht
 /** `null`: the file was looked at, and another one was there when it was opened. */
 function readAllowed(file: string): Buffer | null | undefined {
   const path = real(file);
-  const seen = lstatSync(path, { bigint: true });
-  if (!seen.isFile() || !forSending(path)) return undefined; // opening a pipe would wait for ever
-  const fd = openSync(path, "r");
+  const now = (): BigIntStats => lstatSync(path, { bigint: true });
+  const seen = now();
+  if (!seen.isFile() || !forSending(path)) return undefined;
+  // A pipe that takes the place of the file is not waited for. Windows has neither such pipes nor the flag.
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
-    const same = identity(fstatSync(fd, { bigint: true })) === identity(seen) && real(path) === path;
+    const opened = identity(fstatSync(fd, { bigint: true }));
+    const same = opened === identity(seen) && real(path) === path && opened === identity(now());
     return same ? readFileSync(fd) : null;
   } finally {
     closeSync(fd);

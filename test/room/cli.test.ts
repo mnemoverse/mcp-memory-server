@@ -266,7 +266,8 @@ it("the commands of the README work in their order", async () => {
   writeFileSync(join(desk.home, "room-task-builder.txt"), "Please review branch x.\n");
   writeFileSync(join(desk.home, "room-answer-reviewer.txt"), "Checked: green.\n");
   for (const [, words] of [...steps, ...last]) {
-    const command = words.replace("room_...", here.id);
+    const event = words.includes("<event>") && JSON.parse((await ends[3].process.ended).out).event;
+    const command = words.replace("room_...", here.id).replace("<event>", event);
     const process = start(`node "${entry}" ${command}`, [], { shell: true, cwd: desk.home });
     ends.push({ command, process });
     // A wait goes on until the task or the answer is sent, which is the next command.
@@ -282,8 +283,8 @@ it("the commands of the README work in their order", async () => {
   const printed = async (step: number) => JSON.parse((await ends[step].process.ended).out);
   const task = await printed(3);
   expect(task).toMatchObject({ from: "builder", text: "Please review branch x." });
-  // The files have the names that the commands themselves give them.
-  expect(task.next[0]).toContain(ends[6].command.replace(" --file", ` --task ${task.event} --file`));
+  // The files have the names that the commands themselves give them, and the answer names its task.
+  expect(task.next[0]).toContain(ends[6].command);
   expect((await printed(2)).next[1]).toContain(ends[4].command.replace("--to reviewer", "--to <name>"));
   const text = `Answer to your task ${(await printed(4)).sent.slice(0, 8)}: Checked: green.`;
   expect(await printed(5)).toMatchObject({ from: "reviewer", text });

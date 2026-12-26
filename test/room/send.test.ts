@@ -1,4 +1,5 @@
 /** Sending a task or news once, answering, and the daily limit of messages. */
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   existsSync,
@@ -501,6 +502,29 @@ describe("a file whose text is sent", () => {
     it.each(["lstatSync", "openSync"] as const)("behind a link to its folder, right before %s", async (call) => {
       when(call, link);
       await replaced();
+    });
+
+    it("behind a link to its folder that is gone again when the file is open", async () => {
+      when("lstatSync", link);
+      when("fstatSync", () => {
+        rmSync(chat);
+        renameSync(`${chat}-away`, chat);
+      });
+      await replaced();
+    });
+
+    it.skipIf(process.platform === "win32")("by a pipe, and then nothing waits for it", async () => {
+      let writer: ReturnType<typeof spawn> | undefined;
+      when("openSync", () => {
+        renameSync(task, `${task}.away`);
+        execFileSync("mkfifo", [task]);
+        // Whoever did wait would be let go after five seconds.
+        writer = spawn("sh", ["-c", 'sleep 5; echo late > "$0"', task], { stdio: "ignore" });
+      });
+      const start = Date.now();
+      await replaced();
+      expect(Date.now() - start).toBeLessThan(4000);
+      writer?.kill();
     });
 
     it("also when it could have been sent as well", async () => {
