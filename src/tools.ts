@@ -876,8 +876,9 @@ export function registerMemoryTools(
           .optional()
           .describe(
             "When a one-time event happened, as a full ISO-8601 date or instant (no offset = UTC), for an event whose exact day is known: 'met Ada on 4 November 2026' -> '2026-11-04'. " +
-              "An event earlier today needs a stated time. " +
-              "Not for a date known only by its month or year, for a fact that is still true ('at Acme since 2019'), or for plans (a future value is refused): those dates belong in `content`. " +
+              "A date without a time is read as 00:00 UTC, so an event of the current day is exact only with its time. " +
+              "Not for a date known only by its month or year, for a fact that is still true ('at Acme since 2019'), or for plans: those dates belong in `content`. " +
+              "A value in the future, or before 1970, is refused. " +
               "Reads can order and filter by it, and it cannot be changed later.",
           ),
       },
@@ -1746,7 +1747,8 @@ export function registerMemoryTools(
           .max(CORE_LIMITS.recentCursor.maxLength)
           .optional()
           .describe(
-            "Opaque cursor from a previous page; it continues the listing without skips or duplicates. " +
+            "Opaque cursor from a previous page: a place in the feed, which carries no filter. " +
+              "The listing continues without skips or duplicates when `domain`, `concept`, `exclude_author`, `since` and `until` are the same as for that page; without the `domain` of a room it goes on in the user's own domains. " +
               "It belongs to the `time_basis` of the call that returned it, and the service refuses it with the other one.",
           ),
       },
@@ -3190,7 +3192,8 @@ export function registerMemoryTools(
         "Joins a shared memory room with an invite code (starts with 'mnvr_'). " +
           "It applies when the user gives an invite code or says something like 'join room with code ...'. " +
           "The result gives the room's address, which is the `domain` value of the room, and says what the membership allows: a read_write member can also save to the room, a read-only member cannot. " +
-          "When the server does not report a scope, the result says that write access is unknown rather than promising either way.",
+          "When the server does not report a scope, the result says that write access is unknown rather than promising either way. " +
+          "The arrival of a new member leaves a short note in the room, without a name.",
       inputSchema: {
         code: z
           .string()
@@ -3348,8 +3351,9 @@ export function registerMemoryTools(
     "memory_list_rooms",
     {
       description:
-        "Lists the shared memory rooms the user can use, the ones they OWN plus the ones they have JOINED, each with its address and membership scope. " +
+        "Lists the user's shared memory rooms, the ones they OWN plus the ones they have JOINED, each with its address and membership scope. " +
           "The address is the `domain` value of the room; a read-only membership can read the room and cannot save to it. " +
+          "An archived room is listed for its owner only, marked as archived, and refuses reads and writes. " +
           "It applies when the user asks which rooms they have, or comes back to a room in a new session (e.g. 'what rooms do I have?', 'resume the room with my teammate').",
       inputSchema: {},
       outputSchema: {
@@ -3550,7 +3554,7 @@ export function registerMemoryTools(
     "vault_list",
     {
       description:
-        `Lists the secrets stored in the user's Mnemoverse Vault, by ALIAS and purpose only; the secret VALUE is never returned or shown, and no tool on ${serverNoun} returns it. ` +
+        `Lists the secrets stored in the user's Mnemoverse Vault by ALIAS, purpose and concept tags; the secret VALUE is never returned or shown, and no tool on ${serverNoun} returns it. ` +
           "It applies when the user asks which secrets are stored and under what alias (e.g. 'do I have a GitHub token saved?'). " +
           "Only this account's secrets are listed.",
       inputSchema: {},
@@ -3729,7 +3733,7 @@ export function registerMemoryTools(
           .optional()
           .describe(
             "Only edges at or above this weight (≥ 0). " +
-              "Without it there is no floor at depth 1, and the engine's own 0.05 floor applies at depth 2 or 3; 0 removes the floor at every depth.",
+              "Without it there is no floor at depth 1, and the engine's own 0.05 floor applies at depth 2 or 3; 0 removes the floor at every depth, while `limit` still applies.",
           ),
         limit: z
           .number()
@@ -3985,7 +3989,7 @@ export function registerMemoryTools(
       description:
         "Reads the saved revisions of one memory, oldest to newest: what each said, when it was saved, which memories it replaced, and which one is current. " +
           "It applies when the user asks what a memory said before or when it changed. Takes the memory_id of any of its revisions. " +
-          "The history can be incomplete: `dangling` lists revisions that are no longer available, `truncated` is true when the service stopped before the whole history was read, and then none may be marked current. " +
+          "The history can be incomplete: `dangling` lists revisions that are no longer available, `truncated` is true when the service stopped before the whole history was read. In both cases it is possible that no revision is marked as current. " +
           "In a long history the text leaves out the wording of the oldest revisions. " +
           "Covers the user's own memories only, not entries in shared rooms. Read-only.",
       inputSchema: {

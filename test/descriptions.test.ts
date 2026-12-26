@@ -135,20 +135,26 @@ describe("the advertised descriptions carry this release's truth claims", () => 
     expect(d).toContain("bounded by SIZE");
     expect(d).toContain("shorter than `limit`");
     expect(d).toContain("nothing is dropped");
-    // The one thing a complete feed can lack (core: SUPERSEDE_READ_FILTER_ENABLED).
-    expect(d).toContain("only replaced memories can be missing, when the account hides them");
   });
 
-  it("memory_graph.min_weight: 0 takes the floor away, and promises no complete graph", () => {
-    // `limit` and the engine's cap per hop still apply.
-    const d = paramDescription("memory_graph", "min_weight");
-    expect(d).toContain("0 removes the floor at every depth");
-    expect(d).not.toContain("every edge");
-  });
-
-  it("memory_invite_to_room.room_id says which part of an address it is", () => {
-    // The list of rooms prints addresses, and the service answers 404 to a whole one here.
-    expect(paramDescription("memory_invite_to_room", "room_id")).toContain("the part of its address after 'xroom:'");
+  // Facts that two readers found missing or overstated on 2026-12-26, each
+  // checked against the service's code (mnemoverse-core).
+  it.each([
+    // The one thing a complete feed can lack.
+    ["memory_list_recent", "", "only replaced memories can be missing, when the account hides them"],
+    // It holds a time, an id and a basis: page 2 of a room without `domain` is another feed.
+    ["memory_list_recent", "cursor", "carries no filter"],
+    ["memory_list_recent", "cursor", "without the `domain` of a room it goes on in the user's own domains"],
+    // Not "every edge": `limit` and a cap per hop still cut.
+    ["memory_graph", "min_weight", "0 removes the floor at every depth, while `limit` still applies"],
+    // The list of rooms prints addresses, and a whole address is answered with 404 here.
+    ["memory_invite_to_room", "room_id", "the part of its address after 'xroom:'"],
+    ["memory_list_rooms", "", "An archived room is listed for its owner only, marked as archived, and refuses reads and writes"],
+    ["memory_join_room", "", "The arrival of a new member leaves a short note in the room, without a name"],
+    ["memory_history", "", "In both cases it is possible that no revision is marked as current"],
+    ["vault_list", "", "by ALIAS, purpose and concept tags"],
+  ])("%s %s says: %s", (tool, param, fact) => {
+    expect(param ? paramDescription(tool, param) : description(tool)).toContain(fact);
   });
 
   it("memory_list_recent.limit says it is a CEILING, and how far a page goes in long-entry rooms", () => {

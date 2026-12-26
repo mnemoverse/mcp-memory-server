@@ -67,10 +67,10 @@ describe("memory_write: sending an event date", () => {
     const d = await described("memory_write", "occurred_at");
     expect(d).toContain("for an event whose exact day is known");
     expect(d).toContain("'2026-11-04'");
-    expect(d).toContain("An event earlier today needs a stated time");
+    expect(d).toContain("A date without a time is read as 00:00 UTC, so an event of the current day is exact only with its time");
     expect(d).toContain("Not for a date known only by its month or year");
     expect(d).toContain("a fact that is still true");
-    expect(d).toContain("a future value is refused");
+    expect(d).toContain("A value in the future, or before 1970, is refused");
     expect(d).toContain("those dates belong in `content`");
     expect(d).toContain("it cannot be changed later");
   });

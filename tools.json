@@ -43,7 +43,7 @@
     {
       "name": "memory_history",
       "title": "Memory History",
-      "description": "Reads the saved revisions of one memory, oldest to newest: what each said, when it was saved, which memories it replaced, and which one is current. It applies when the user asks what a memory said before or when it changed. Takes the memory_id of any of its revisions. The history can be incomplete: `dangling` lists revisions that are no longer available, `truncated` is true when the service stopped before the whole history was read, and then none may be marked current. In a long history the text leaves out the wording of the oldest revisions. Covers the user's own memories only, not entries in shared rooms. Read-only.",
+      "description": "Reads the saved revisions of one memory, oldest to newest: what each said, when it was saved, which memories it replaced, and which one is current. It applies when the user asks what a memory said before or when it changed. Takes the memory_id of any of its revisions. The history can be incomplete: `dangling` lists revisions that are no longer available, `truncated` is true when the service stopped before the whole history was read. In both cases it is possible that no revision is marked as current. In a long history the text leaves out the wording of the oldest revisions. Covers the user's own memories only, not entries in shared rooms. Read-only.",
       "annotations": {
         "title": "Memory History",
         "readOnlyHint": true,
@@ -67,7 +67,7 @@
     {
       "name": "memory_join_room",
       "title": "Join room",
-      "description": "Joins a shared memory room with an invite code (starts with 'mnvr_'). It applies when the user gives an invite code or says something like 'join room with code ...'. The result gives the room's address, which is the `domain` value of the room, and says what the membership allows: a read_write member can also save to the room, a read-only member cannot. When the server does not report a scope, the result says that write access is unknown rather than promising either way.",
+      "description": "Joins a shared memory room with an invite code (starts with 'mnvr_'). It applies when the user gives an invite code or says something like 'join room with code ...'. The result gives the room's address, which is the `domain` value of the room, and says what the membership allows: a read_write member can also save to the room, a read-only member cannot. When the server does not report a scope, the result says that write access is unknown rather than promising either way. The arrival of a new member leaves a short note in the room, without a name.",
       "annotations": {
         "title": "Join room",
         "readOnlyHint": false,
@@ -91,7 +91,7 @@
     {
       "name": "memory_list_rooms",
       "title": "List rooms",
-      "description": "Lists the shared memory rooms the user can use, the ones they OWN plus the ones they have JOINED, each with its address and membership scope. The address is the `domain` value of the room; a read-only membership can read the room and cannot save to it. It applies when the user asks which rooms they have, or comes back to a room in a new session (e.g. 'what rooms do I have?', 'resume the room with my teammate').",
+      "description": "Lists the user's shared memory rooms, the ones they OWN plus the ones they have JOINED, each with its address and membership scope. The address is the `domain` value of the room; a read-only membership can read the room and cannot save to it. An archived room is listed for its owner only, marked as archived, and refuses reads and writes. It applies when the user asks which rooms they have, or comes back to a room in a new session (e.g. 'what rooms do I have?', 'resume the room with my teammate').",
       "annotations": {
         "title": "List rooms",
         "readOnlyHint": true,
@@ -139,7 +139,7 @@
     {
       "name": "vault_list",
       "title": "List vault secrets",
-      "description": "Lists the secrets stored in the user's Mnemoverse Vault, by ALIAS and purpose only; the secret VALUE is never returned or shown, and no tool on this server returns it. It applies when the user asks which secrets are stored and under what alias (e.g. 'do I have a GitHub token saved?'). Only this account's secrets are listed.",
+      "description": "Lists the secrets stored in the user's Mnemoverse Vault by ALIAS, purpose and concept tags; the secret VALUE is never returned or shown, and no tool on this server returns it. It applies when the user asks which secrets are stored and under what alias (e.g. 'do I have a GitHub token saved?'). Only this account's secrets are listed.",
       "annotations": {
         "title": "List vault secrets",
         "readOnlyHint": true,

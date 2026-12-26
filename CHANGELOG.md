@@ -91,6 +91,14 @@ changes, and every call sends the same request as before.
   removes the floor, and `limit` still applies.
 - `memory_invite_to_room`'s `room_id` says which part of a room's address it is.
   The service does not take the whole address there.
+- `memory_write`'s `occurred_at` says how a date without a time is read (00:00
+  UTC) and that a date before 1970 is refused, like one in the future.
+- `memory_list_recent`'s `cursor` says that it carries no filter: a next page
+  asked for without the room's `domain` lists the user's own entries.
+- `memory_list_rooms` says that an owner's archived rooms are listed and refuse
+  reads and writes, `vault_list` that it returns concept tags, `memory_join_room`
+  that a new member's arrival leaves a note in the room, and `memory_history`
+  when no revision is marked as current.
 
 ## [0.23.0] — 2026-12-26
 
