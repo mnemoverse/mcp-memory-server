@@ -1199,7 +1199,7 @@ export function registerMemoryTools(
         "Searches long-term memory for user preferences, past decisions, project setup, people, or earlier context. " +
           "The memory persists across sessions and across every AI tool the user has connected. " +
           "It applies when an answer may depend on something from an earlier session or another tool; it is not needed for general world knowledge. " +
-          "Returns matches ranked by relevance (or newest-first with order_by: 'recency'), each with its id; a rating after the answer takes these ids to record which memories helped. " +
+          "Returns matches ranked by relevance (or newest-first with order_by: 'recency'), each with its id. " +
           "A corrected memory can come back in its earlier wording too: a replaced version is marked as such, and is left out when the account hides replaced memories, unless include_history is set. " +
           "No MCP deletion tool is exposed; a user can permanently delete an individual personal memory through the REST API.",
       inputSchema: {
@@ -1227,7 +1227,7 @@ export function registerMemoryTools(
           .describe(
             "Restricts the search to one domain namespace (e.g. 'project:acme'). " +
               "Without it the search covers the user's OWN domains and no shared room: rooms are separate stores, each searched by its address (e.g. 'xroom:room_01ABC'). " +
-              "An answer given without `domain` lists the rooms it did not cover, with their addresses, in `rooms_not_searched`.",
+              "When the user has live rooms, an answer given without `domain` lists them, with their addresses, in `rooms_not_searched`.",
           ),
         order_by: z
           .enum(["relevance", "recency"])
@@ -1674,9 +1674,9 @@ export function registerMemoryTools(
           "It answers 'what happened lately', where a search answers 'what do I know about X': resuming work after a break, catching up on a shared room ('any new messages?'), or reviewing what was saved recently. " +
           "`since` with the time of the last look and time_basis 'added' gives what is new since then; by default the order follows each entry's event date, or the time it was saved when it has none. " +
           "`concept` narrows the list to entries that carry one concept. The returned cursor continues to older entries. " +
-          "Within one scope the listing is complete: nothing is skipped, unlike in a search. " +
+          "Within one scope the listing is complete, unlike a search: only replaced memories can be missing, when the account hides them. " +
           "A page is also bounded by SIZE: long entries make it shorter than `limit`, with a cursor for the rest, and nothing is dropped. " +
-          "A shared room is listed only when its address is given as `domain`: rooms are separate stores, and a call without `domain` never covers them, though it names the ones the user has (`rooms_not_searched`).",
+          "A shared room is listed only when its address is given as `domain`: rooms are separate stores, and a call without `domain` never covers them, though it names the live ones (`rooms_not_searched`).",
       inputSchema: {
         domain: z
           .string()
@@ -1685,7 +1685,7 @@ export function registerMemoryTools(
             "Restricts the list to one domain. " +
               "A shared room needs its address here ('xroom:room_01ABC'), because rooms are separate stores that a call without `domain` does NOT cover. " +
               "Without it the list covers the user's own domains. " +
-              "Room entries are often long, so a room's page usually reaches its size budget after a handful of entries and returns a cursor for the rest (see `limit`).",
+              "Room entries are often long, so a room's page usually reaches its size budget after a handful of entries and returns a cursor for the rest.",
           ),
         since: z
           .string()
@@ -1739,7 +1739,7 @@ export function registerMemoryTools(
           .describe(
             "Most entries per page (default 20), newest first. " +
               "A CEILING, not a promise: the page is also bounded by size, so a page of long entries stops early and returns a cursor for the rest. " +
-              "In rooms whose entries run long, the size bound usually ends the page after 5 to 10 entries, however high the limit.",
+              "In rooms whose entries run long, the size bound usually ends the page at 10 entries or fewer, however high the limit.",
           ),
         cursor: z
           .string()
@@ -2245,7 +2245,7 @@ export function registerMemoryTools(
         // memory is OUT-RANKED, and deletion has been administrative-only since
         // 0.9.0. The replacement is the wording that release put on the README.
         "Records whether recalled memories helped, which changes how they rank in later searches. " +
-          "It applies after an answer that relied on recalled memories or rejected them: `memory_ids` names those memories, `outcome` runs from -1 (wrong or stale) to 1 (helpful). " +
+          "It applies after an answer that relied on recalled memories or rejected them: `memory_ids` names those memories, `outcome` runs from -1 (harmful or wrong) to 1 (helpful). " +
           "Positive feedback raises a memory's ranking; negative feedback lowers it so other memories out-rank it. Nothing is erased, and saved text is not changed. " +
           "Memories read from a shared room are rated with that room's address as domain; the user's own memories need no domain. " +
           "A read-only room member cannot rate the room's memories.",
@@ -3024,7 +3024,7 @@ export function registerMemoryTools(
           .min(1)
           .max(100)
           .describe(
-            "The room's id (room_...), as returned when the room was created and shown in the list of rooms.",
+            "The room's id (room_...): the part of its address after 'xroom:', also returned when the room is created.",
           ),
         scope: z
           .enum(["read", "read_write"])
@@ -3214,7 +3214,7 @@ export function registerMemoryTools(
           .boolean()
           .optional()
           .describe("True if you were already a member (no-op join)."),
-        next_steps: z.string().describe("The room's address and what this membership allows."),
+        next_steps: z.string().describe("The room's address, the calls that take it, and what this membership allows."),
       },
       annotations: {
         title: "Join room",
@@ -3729,7 +3729,7 @@ export function registerMemoryTools(
           .optional()
           .describe(
             "Only edges at or above this weight (≥ 0). " +
-              "Without it there is no floor at depth 1, and the engine's own 0.05 floor applies at depth 2 or 3 (see depth); 0 shows every edge at every depth.",
+              "Without it there is no floor at depth 1, and the engine's own 0.05 floor applies at depth 2 or 3; 0 removes the floor at every depth.",
           ),
         limit: z
           .number()

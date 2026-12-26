@@ -83,8 +83,14 @@ changes, and every call sends the same request as before.
 - `memory_write`'s `domain` says that a memory saved without a domain goes to
   `general`, which it always did.
 - `memory_list_recent`'s `limit` no longer says that a large limit brings nothing
-  in a room with long entries. It says where a page usually ends there: after 5
-  to 10 entries.
+  in a room with long entries. It says where a page usually ends there: at 10
+  entries or fewer.
+- `memory_list_recent` no longer says that nothing is skipped: replaced memories
+  are left out when the account hides them.
+- `memory_graph`'s `min_weight` no longer says that 0 shows every edge. It
+  removes the floor, and `limit` still applies.
+- `memory_invite_to_room`'s `room_id` says which part of a room's address it is.
+  The service does not take the whole address there.
 
 ## [0.23.0] — 2026-12-26
 

@@ -101,7 +101,8 @@ describe("the advertised descriptions carry this release's truth claims", () => 
     const d = paramDescription("memory_read", "domain");
     expect(d).toContain("Without it the search covers the user's OWN domains and no shared room");
     expect(d).toContain("rooms are separate stores, each searched by its address");
-    expect(d).toContain("lists the rooms it did not cover, with their addresses, in `rooms_not_searched`");
+    // Only live ones: with none, or none but archived, there is no list.
+    expect(d).toContain("When the user has live rooms, an answer given without `domain` lists them, with their addresses, in `rooms_not_searched`");
   });
 
   it("memory_read.exclude_author warns it is not usable from here, and that 'me' filters nothing", () => {
@@ -134,18 +135,32 @@ describe("the advertised descriptions carry this release's truth claims", () => 
     expect(d).toContain("bounded by SIZE");
     expect(d).toContain("shorter than `limit`");
     expect(d).toContain("nothing is dropped");
+    // The one thing a complete feed can lack (core: SUPERSEDE_READ_FILTER_ENABLED).
+    expect(d).toContain("only replaced memories can be missing, when the account hides them");
+  });
+
+  it("memory_graph.min_weight: 0 takes the floor away, and promises no complete graph", () => {
+    // `limit` and the engine's cap per hop still apply.
+    const d = paramDescription("memory_graph", "min_weight");
+    expect(d).toContain("0 removes the floor at every depth");
+    expect(d).not.toContain("every edge");
+  });
+
+  it("memory_invite_to_room.room_id says which part of an address it is", () => {
+    // The list of rooms prints addresses, and the service answers 404 to a whole one here.
+    expect(paramDescription("memory_invite_to_room", "room_id")).toContain("the part of its address after 'xroom:'");
   });
 
   it("memory_list_recent.limit says it is a CEILING, and how far a page goes in long-entry rooms", () => {
     // Suggestion 3 of #104, which asked for the guidance even if nothing else
     // changed: an agent discovering the cliff in production is the failure.
     // Said as the fact the reader needs, not as a number to ask for: with
-    // entries of about 2,000 characters a page ends after 5 to 10 of them,
-    // and shorter ones do fill a higher limit.
+    // entries of about 2,000 characters a page ends after 5 to 10 of them, with
+    // the longest after 2, and short ones do fill a higher limit.
     const d = paramDescription("memory_list_recent", "limit");
     expect(d).toContain("A CEILING, not a promise");
     expect(d).toContain("bounded by size");
-    expect(d).toContain("usually ends the page after 5 to 10 entries, however high the limit");
+    expect(d).toContain("usually ends the page at 10 entries or fewer, however high the limit");
   });
 
   it("memory_list_recent.domain warns that room entries are long enough to page", () => {
@@ -298,6 +313,9 @@ describe("withdrawn claims stay withdrawn on every advertised surface", () => {
     // "or with help from support" (memory_read, until 0.22.1): the owner of a
     // memory deletes it, through the REST API (mnemoverse-core#1132).
     [/help from support/i, "the claim that support deletes a memory"],
+    // "nothing is skipped" (memory_list_recent, until 0.22.1): replaced
+    // memories are left out when the account hides them.
+    [/nothing is skipped/i, "the claim that the feed skips nothing"],
     // A real person's name was the example in three tool texts; 0.14.1 fixed two
     // and missed the lowercase one in a parameter description. Any case.
     [/olya/i, "a personal name as an example"],
@@ -457,23 +475,22 @@ describe("no proactivity push on any advertised surface", () => {
  * from 17/30 to 6/30; naming the moment and the ids brought them to 22/30
  * (pre-registered measurement, mnemoverse-workspace
  * channels/2026-09-29-claude-chatgpt/eval-neutral-wording-plan.md), as an
- * order: "Use it after an answer that relied on ...". Both texts now state that
- * moment and those ids as facts. Measured again on 2026-12-26: no difference
- * between the texts of 0.22.1 and these (mnemoverse-core#1162).
+ * order: "Use it after an answer that relied on ...". The tool's text now
+ * states that moment and those ids as facts. Measured again on 2026-12-26: no
+ * difference between the texts of 0.22.1 and these (mnemoverse-core#1162).
  */
 describe("feedback applicability and identifiers", () => {
   it("memory_feedback says when a rating applies and what it takes, without prescribing the call", () => {
     const text = description("memory_feedback");
     expect(text).toContain("It applies after an answer that relied on recalled memories or rejected them");
     expect(text).toContain("`memory_ids` names those memories");
-    expect(text).toContain("from -1 (wrong or stale) to 1 (helpful)");
+    expect(text).toContain("from -1 (harmful or wrong) to 1 (helpful)");
     expect(text).not.toContain("Use it after an answer");
   });
 
-  it("memory_read says what its ids are for after the answer", () => {
-    expect(description("memory_read")).toContain(
-      "a rating after the answer takes these ids to record which memories helped",
-    );
+  it("memory_read gives the ids that a rating names", () => {
+    expect(description("memory_read")).toContain("each with its id");
+    expect(paramDescription("memory_feedback", "memory_ids")).toContain("the `id:` line of each search result");
   });
 
   it("the instructions say what a rating records", () => {
