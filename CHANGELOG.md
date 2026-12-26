@@ -56,6 +56,8 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+## [0.23.1] — 2026-12-26
+
 Patch: text only. No tool, parameter, output field, default or annotation
 changes, and every call sends the same request as before.
 
