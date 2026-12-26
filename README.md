@@ -513,9 +513,9 @@ saw and diff it against what the server serves today, by version.
   version.
 - Any difference between two unfiltered registrations of this package at the
   same version is a bug. Report it with both `tools/list` outputs. One exception, by configuration: a server
-  built on the `/shared` entry point may ask for its own noun in the three
+  built on the `/shared` entry point may ask for its own noun in the two
   descriptions that name the server (`wording.serverNoun`, below), which
-  changes those three description strings and nothing else; tool names,
+  changes those two description strings and nothing else; tool names,
   input and output schemas and annotations never vary by configuration.
 
 Every `inputSchema` and `outputSchema` is JSON Schema 2020-12, the dialect MCP

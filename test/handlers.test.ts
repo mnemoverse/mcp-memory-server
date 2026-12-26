@@ -144,11 +144,11 @@ describe("what a connecting client is actually told", () => {
     }
   });
 
-  it("keeps the never-store-secrets line on memory_write's description", async () => {
+  it("keeps the line on what a memory is not for on memory_write's description", async () => {
     const { tools } = await mcp.client.listTools();
     const write = tools.find((t) => t.name === "memory_write");
     expect(write?.description).toContain(
-      "Never store passwords, API keys, payment data, MFA codes, government IDs, or health records",
+      "Not for passwords, API keys, payment data, MFA codes, government IDs, or health records",
     );
   });
 });

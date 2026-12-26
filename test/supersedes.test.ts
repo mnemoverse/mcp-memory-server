@@ -77,10 +77,10 @@ describe("memory_write: the supersedes parameter in tools/list", () => {
     expect(prop.maxItems).toBe(32);
     expect(write.inputSchema.required).toEqual(["content"]);
     expect(prop.description).toContain(
-      "Pass the memory_id values of memories this write corrects or replaces.",
+      "The memory_id values of memories that this write corrects or replaces, once they are known to be outdated or wrong.",
     );
     expect(prop.description).toContain("Not supported in shared rooms (xroom: domains).");
-    expect(prop.description).toContain("include_history");
+    expect(prop.description).toContain("marked as replaced and stay readable as history");
     expect(prop.items).toMatchObject({ type: "string", minLength: 1 });
     expect(prop.items).not.toHaveProperty("format");
   });
@@ -89,7 +89,7 @@ describe("memory_write: the supersedes parameter in tools/list", () => {
     const { tools } = await mcp.client.listTools();
     const write = tools.find((t) => t.name === "memory_write")!;
     expect(write.description).toContain(
-      "To correct a memory you have checked is outdated, pass its memory_id in supersedes.",
+      "A correction is a new memory: with `supersedes` the earlier one is marked as replaced and kept as history, without it both stay as they are.",
     );
   });
 
@@ -409,13 +409,11 @@ describe("memory_read: include_history", () => {
     expect(prop.type).toBe("boolean");
     expect(read.inputSchema.required).toEqual(["query"]);
     expect(prop.description).toContain("not a promise of the complete history");
-    // Both cases are true: without supersedes the earlier memory stays as it
-    // was; with it, it is marked replaced. Never says always hidden.
+    // What a write does to the earlier memory is memory_write's to say (above);
+    // this one says what a read then shows. Never says always hidden, and
+    // promises no more than include_history does.
     expect(read.description).toContain(
-      "Without supersedes it is stored alongside the earlier memory, which stays as it was",
-    );
-    expect(read.description).toContain(
-      "with supersedes, the earlier memory is marked replaced, is hidden from reads when the account hides replaced memories, and include_history returns it",
+      "a replaced version is marked as such, and is left out when the account hides replaced memories, unless include_history is set",
     );
     expect(read.description).not.toContain("not deleted or hidden");
     expect(read.description).not.toMatch(/always hidden|are hidden by default/i);

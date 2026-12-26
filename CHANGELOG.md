@@ -56,6 +56,36 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
+Patch: text only. No tool, parameter, output field, default or annotation
+changes, and every call sends the same request as before.
+
+### Changed
+
+- **The tool descriptions only describe.** Every text in `tools/list` now says
+  what a tool, a parameter or a field is, what it returns and when the tool
+  applies. None names another tool of this server or tells the reader what to
+  do, as "use `memory_list_recent` instead" did. The facts stay: byte-for-byte
+  domain names, rooms as separate stores, `top_k` as no hard cap, pages bounded
+  by size, which dates an event date is for. What links the tools to each other
+  stays in the server instructions. Anthropic's directory asks a publisher to
+  confirm that tool descriptions contain no instructions about model behavior,
+  other tools or external sources; ChatGPT, Claude and every other host get the
+  same texts. `test/neutral-wording.test.ts` holds this over every text, in both
+  wordings of `serverNoun`.
+- `wording.serverNoun` now changes two descriptions instead of three:
+  `memory_read`'s `top_k` no longer names the server. It says the default that
+  applies, 5, and leaves out the engine's own, which never does.
+
+### Fixed
+
+- `memory_read` no longer says that a memory can be deleted "with help from
+  support". A user deletes one personal memory through the REST API.
+- `memory_write`'s `domain` says that a memory saved without a domain goes to
+  `general`, which it always did.
+- `memory_list_recent`'s `limit` no longer says that a large limit brings nothing
+  in a room with long entries. It says where a page usually ends there: after 5
+  to 10 entries.
+
 ## [0.22.1] — 2026-12-25
 
 Patch: text only. No tool, parameter, output field or annotation changes, and

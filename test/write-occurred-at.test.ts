@@ -56,7 +56,7 @@ function refused(...locs: string[][]): string {
 }
 
 describe("memory_write: sending an event date", () => {
-  it("is an optional string, and tells the model when to pass it and when not to", async () => {
+  it("is an optional string, and says which dates it is for and which it is not for", async () => {
     const { tools } = await mcp.client.listTools();
     const write = tools.find((t) => t.name === "memory_write")!;
     const prop = (write.inputSchema.properties as Record<string, Record<string, unknown>>)
@@ -65,13 +65,13 @@ describe("memory_write: sending an event date", () => {
     expect(prop.maxLength).toBe(40);
     expect(write.inputSchema.required).toEqual(["content"]);
     const d = await described("memory_write", "occurred_at");
-    expect(d).toContain("Pass it only when you know the exact day");
+    expect(d).toContain("for an event whose exact day is known");
     expect(d).toContain("'2026-11-04'");
-    expect(d).toContain("For an event earlier today, pass it only with a stated time");
-    expect(d).toContain("only a month or year is known");
+    expect(d).toContain("An event earlier today needs a stated time");
+    expect(d).toContain("Not for a date known only by its month or year");
     expect(d).toContain("a fact that is still true");
     expect(d).toContain("a future value is refused");
-    expect(d).toContain("put those dates in `content`");
+    expect(d).toContain("those dates belong in `content`");
     expect(d).toContain("it cannot be changed later");
   });
 
@@ -186,15 +186,15 @@ describe("memory_list_recent: memories written over MCP can carry their own date
     expect(all).not.toContain("Memories saved with memory_write have none");
     expect(all).not.toContain("imports and API writes that carry one");
     expect(await described("memory_list_recent", "time_basis")).toContain(
-      "a memory_write about something that happened earlier",
+      "entries that carry occurred_at, such as something saved later than it happened, or an import",
     );
   });
 
   it("since says that a dated entry saved later can fall outside the window", async () => {
     const d = await described("memory_list_recent", "since");
-    expect(d).toContain("pass time_basis 'added'");
+    expect(d).toContain("'What is new since the last look' is a question about 'added'");
     expect(d).toContain(
-      "an entry saved after your watermark about something dated before it falls outside",
+      "an entry saved after that moment about something dated before it falls outside",
     );
   });
 

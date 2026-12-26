@@ -69,7 +69,7 @@ describe("what a model is shown", () => {
   it("the tool description names concept and fits in 1,024 characters", async () => {
     const tool = await listedTool();
     expect(tool.description!.length).toBeLessThanOrEqual(1024);
-    expect(tool.description).toContain("pass `concept`");
+    expect(tool.description).toContain("`concept` narrows the list to entries that carry one concept");
   });
 });
 

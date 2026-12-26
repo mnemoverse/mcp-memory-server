@@ -102,7 +102,9 @@ describe("memory_invite_to_room takes max_uses", () => {
 
 // #64: the room guidance named memory_write and memory_read but not
 // memory_list_recent, which is the tool that catches up on what others wrote.
-describe("room guidance names memory_list_recent", () => {
+// Since 2026-12-26 a description names no other tool: the reply does, and
+// memory_list_recent says itself that it catches up on a room.
+describe("room guidance leads to memory_list_recent", () => {
   const ROOM = {
     room_id: "room_01ABC",
     address: "xroom:room_01ABC",
@@ -112,7 +114,10 @@ describe("room guidance names memory_list_recent", () => {
   it("memory_create_room's description and reply", async () => {
     const { tools } = await mcp.client.listTools();
     expect(tools.find((t) => t.name === "memory_create_room")?.description).toContain(
-      "on memory_list_recent with time_basis 'added' to catch up on what others added",
+      "the `domain` value for everything saved in or read from the room",
+    );
+    expect(tools.find((t) => t.name === "memory_list_recent")?.description).toContain(
+      "catching up on a shared room ('any new messages?')",
     );
     mcp.on(CREATE, ROOM);
     const text = await mcp.callText("memory_create_room", { name: "team" });
