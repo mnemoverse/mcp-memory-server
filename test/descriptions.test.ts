@@ -141,7 +141,7 @@ describe("the advertised descriptions carry this release's truth claims", () => 
   // checked against the service's code (mnemoverse-core).
   it.each([
     // The one thing a complete feed can lack.
-    ["memory_list_recent", "", "only replaced memories can be missing, when the account hides them"],
+    ["memory_list_recent", "", "only superseded memories can be missing, when the account hides them and include_history is not set"],
     // It holds a time, an id and a basis: page 2 of a room without `domain` is another feed.
     ["memory_list_recent", "cursor", "carries no filter"],
     ["memory_list_recent", "cursor", "without the `domain` of a room it goes on in the user's own domains"],

@@ -156,7 +156,7 @@ then carries no `current`, and no other memory is put in its place.
   (mnemoverse-benchmarks#154). The mark now gives the period. An entry's date
   is its event date (`occurred_at`) when it has one, otherwise the time it was
   saved, for both ends:
-  - replaced directly by the current version: `superseded by <id>, the
+  - superseded directly by the current version: `superseded by <id>, the
     current version above; this entry was in force from <its date> until
     <current version's date>: <text>`;
   - after several corrections, where the next entry's date is not in the
@@ -175,9 +175,10 @@ then carries no `current`, and no other memory is put in its place.
   tool text: the `include_history` descriptions of `memory_read` and
   `memory_list_recent` and the `memory_ids` description of `memory_feedback`
   name no other tool and give no instruction. The description of
-  `memory_list_recent` says that superseded memories are missing only while
-  the account hides them and `include_history` is not set, and two of its
-  sentences are shorter, so that it stays within 1,024 characters.
+  `memory_list_recent` says "only superseded memories can be missing, when
+  the account hides them and include_history is not set" (it said "only
+  replaced memories can be missing, when the account hides them"), and two of
+  its sentences are shorter, so that it stays within 1,024 characters.
 - **An unscoped answer names up to fifteen shared rooms** it did not search;
   it named five and counted the rest, so an account with a room per
   application could be told about a dozen rooms and shown five. The note is
