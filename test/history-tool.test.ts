@@ -93,10 +93,17 @@ describe("memory_history: what tools/list says", () => {
     expect(tool.outputSchema!.required).toEqual(["revisions", "dangling", "truncated"]);
   });
 
-  it("memory_read points at it where it speaks of replaced memories", async () => {
+  it("says itself when it applies, and memory_read says that a superseded version is marked", async () => {
+    // Until 2026-12-26 memory_read named this tool here. No description names
+    // another tool now (test/neutral-wording.test.ts), so each half stands in
+    // the text it is about. Changed with supersede in rooms (RC1): memory_read
+    // said "a replaced version is marked as such".
     const { tools } = await mcp.client.listTools();
+    expect(tools.find((t) => t.name === "memory_history")!.description).toContain(
+      "It applies when the user asks what a memory said before or when it changed",
+    );
     expect(tools.find((t) => t.name === "memory_read")!.description).toContain(
-      "memory_history shows the revisions of one memory",
+      "it is marked as outdated and stays readable",
     );
   });
 });

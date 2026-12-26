@@ -77,12 +77,11 @@ describe("memory_write: the supersedes parameter in tools/list", () => {
     expect(prop.maxItems).toBe(32);
     expect(write.inputSchema.required).toEqual(["content"]);
     // Changed with supersede in rooms (RC1): the description said "corrects
-    // or replaces", that the replaced memories stay recoverable with
-    // include_history, and "Not supported in shared rooms (xroom: domains)".
-    // It now says they are marked as outdated and stay readable, who can mark
-    // in a room, and the two recipes.
+    // or replaces", "marked as replaced", and "Not supported in shared rooms
+    // (xroom: domains)". It now says they are marked as outdated and stay
+    // readable, who can mark in a room, and how a mistaken mark is undone.
     expect(prop.description).toContain(
-      "The memory_id values of memories this write corrects. They are marked as outdated (superseded) and stay readable: nothing is deleted.",
+      "The memory_id values of memories that this write corrects, once they are known to be outdated or wrong. They are marked as outdated (superseded) and stay readable: nothing is deleted.",
     );
     expect(prop.description).not.toContain("Not supported in shared rooms");
     expect(prop.description).not.toMatch(/\breplac/i);
@@ -90,10 +89,7 @@ describe("memory_write: the supersedes parameter in tools/list", () => {
       "In a shared room any member who can write there can mark any of its memories; a memory service that has not switched this on for the room refuses the write and stores nothing.",
     );
     expect(prop.description).toContain(
-      "A mistaken mark is undone the same way: write the text that should stand, with the current version's id in supersedes and the reason in the text.",
-    );
-    expect(prop.description).toContain(
-      "give each stream its own concept: memory_list_recent with that concept, time_basis 'added' and limit 1 returns its latest entry.",
+      "A mistaken mark is undone by another write: the text that stands, with the current version's id here.",
     );
     expect(prop.items).toMatchObject({ type: "string", minLength: 1 });
     expect(prop.items).not.toHaveProperty("format");
@@ -102,8 +98,10 @@ describe("memory_write: the supersedes parameter in tools/list", () => {
   it("states in the tool description that the parameter exists", async () => {
     const { tools } = await mcp.client.listTools();
     const write = tools.find((t) => t.name === "memory_write")!;
+    // Changed with supersede in rooms (RC1): it said "marked as replaced and
+    // kept as history".
     expect(write.description).toContain(
-      "To correct a memory you have checked is outdated, pass its memory_id in supersedes.",
+      "A correction is a new memory: with `supersedes` the earlier one is marked as outdated and stays readable, without it both stay as they are.",
     );
   });
 
@@ -449,15 +447,16 @@ describe("memory_read: include_history", () => {
     expect(prop.type).toBe("boolean");
     expect(read.inputSchema.required).toEqual(["query"]);
     expect(prop.description).toContain("not a promise of the complete history");
-    // Both cases are true: without supersedes the earlier memory stays as it
-    // was; with it, it is marked as outdated. Never says always hidden.
-    // Changed with supersede in rooms (RC1): it said "marked replaced" and
-    // "hidden … when the account hides replaced memories"; a room never hides.
+    // What a write does to the earlier memory is memory_write's to say (above);
+    // this one says what a read then shows. Never says always hidden, and
+    // promises no more than include_history does. Changed with supersede in
+    // rooms (RC1): it said "a replaced version is marked as such, and is left
+    // out when the account hides replaced memories"; a room never hides.
     expect(read.description).toContain(
-      "Without supersedes it is stored alongside the earlier memory, which stays as it was",
+      "A corrected memory can come back in its earlier wording too: it is marked as outdated and stays readable.",
     );
     expect(read.description).toContain(
-      "with supersedes, the earlier memory is marked as outdated and stays readable: it is hidden from reads only when the account hides superseded memories, never in a shared room, and include_history returns it",
+      "It is left out only when the account hides superseded memories and include_history is not set; a shared room does not hide them",
     );
     expect(read.description).not.toContain("not deleted or hidden");
     expect(read.description).not.toMatch(/always hidden|are hidden by default/i);

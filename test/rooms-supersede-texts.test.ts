@@ -88,12 +88,13 @@ describe("what a model is told about supersede in a room", () => {
     const prop = (history.inputSchema.properties as Record<string, any>).domain;
     expect(prop.type).toBe("string");
     expect(history.inputSchema.required).toEqual(["memory_id"]);
-    expect(prop.description).toContain("For a memory in a shared room: the room's address (xroom:...)");
+    expect(prop.description).toContain("The room's address (xroom:...), for a memory in a shared room");
+    expect(prop.description).toContain("Without it the memory is looked up among the user's own.");
     expect(prop.description).toContain(
       "A memory service that does not serve the history of room memories answers 404.",
     );
     expect(history.description).toContain(
-      "for a memory in a shared room, also pass the room's address as domain",
+      "a memory in a shared room also needs the room's address as `domain`",
     );
   });
 });

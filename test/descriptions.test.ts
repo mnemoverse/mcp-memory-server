@@ -30,6 +30,7 @@
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { writeRequestBody } from "../src/requests.js";
 import { SERVER_INSTRUCTIONS } from "../src/teaching.js";
 import { startMemoryServer, type Harness } from "./harness.js";
 
@@ -75,7 +76,7 @@ function paramDescription(toolName: string, param: string): string {
 describe("the advertised descriptions carry this release's truth claims", () => {
   it("memory_write: only an exact copy is refused as a duplicate, and the result says so", () => {
     const d = description("memory_write");
-    expect(d).toContain("the result says whether the memory was stored");
+    expect(d).toContain("The result says whether the memory was stored");
     expect(d).toContain("only when its exact text is already saved in the same domain");
     expect(d).not.toMatch(/novelty|importance|gate|near-/);
   });
@@ -96,11 +97,12 @@ describe("the advertised descriptions carry this release's truth claims", () => 
     expect(d).toContain("top_k is below 200");
   });
 
-  it("memory_read.domain: omitting searches your OWN domains and never rooms", () => {
+  it("memory_read.domain: without it the search covers the user's OWN domains and never rooms", () => {
     const d = paramDescription("memory_read", "domain");
-    expect(d).toContain("Omitting it searches your OWN domains");
-    expect(d).toContain("does NOT include shared rooms");
-    expect(d).toContain("to search a room, pass its address here");
+    expect(d).toContain("Without it the search covers the user's OWN domains and no shared room");
+    expect(d).toContain("rooms are separate stores, each searched by its address");
+    // Only live ones: with none, or none but archived, there is no list.
+    expect(d).toContain("When the user has live rooms, an answer given without `domain` lists them, with their addresses, in `rooms_not_searched`");
   });
 
   it("memory_read.exclude_author warns it is not usable from here, and that 'me' filters nothing", () => {
@@ -114,15 +116,15 @@ describe("the advertised descriptions carry this release's truth claims", () => 
   it("memory_list_recent keeps the room boundary: an unscoped call never covers rooms", () => {
     const d = description("memory_list_recent");
     expect(d).toContain(
-      "rooms are separate stores and an unscoped call never covers them",
+      "rooms are separate stores, and a call without `domain` never covers them",
     );
   });
 
-  it("memory_list_recent.domain is REQUIRED for a room, because the unscoped feed does not reach one", () => {
+  it("memory_list_recent.domain: a room needs its address, because the unscoped feed does not reach one", () => {
     const d = paramDescription("memory_list_recent", "domain");
-    expect(d).toContain("REQUIRED to read a shared room");
-    expect(d).toContain("an unscoped feed does NOT cover");
-    expect(d).toContain("Omit only when you mean your own domains");
+    expect(d).toContain("A shared room needs its address here");
+    expect(d).toContain("a call without `domain` does NOT cover");
+    expect(d).toContain("Without it the list covers the user's own domains");
   });
 
   it("memory_list_recent says a page is bounded by SIZE too, and that the cursor holds the rest", () => {
@@ -135,25 +137,48 @@ describe("the advertised descriptions carry this release's truth claims", () => 
     expect(d).toContain("nothing is dropped");
   });
 
-  it("memory_list_recent.limit says it is a CEILING, and what to ask for in long-entry rooms", () => {
+  // Facts that two readers found missing or overstated on 2026-12-26, each
+  // checked against the service's code (mnemoverse-core).
+  it.each([
+    // The one thing a complete feed can lack.
+    ["memory_list_recent", "", "only replaced memories can be missing, when the account hides them"],
+    // It holds a time, an id and a basis: page 2 of a room without `domain` is another feed.
+    ["memory_list_recent", "cursor", "carries no filter"],
+    ["memory_list_recent", "cursor", "without the `domain` of a room it goes on in the user's own domains"],
+    // Not "every edge": `limit` and a cap per hop still cut.
+    ["memory_graph", "min_weight", "0 removes the floor at every depth, while `limit` still applies"],
+    // The list of rooms prints addresses, and a whole address is answered with 404 here.
+    ["memory_invite_to_room", "room_id", "the part of its address after 'xroom:'"],
+    ["memory_list_rooms", "", "An archived room is listed for its owner only, marked as archived, and refuses reads and writes"],
+    ["memory_join_room", "", "The arrival of a new member leaves a short note in the room, without a name"],
+    ["memory_history", "", "In both cases it is possible that no revision is marked as current"],
+    ["vault_list", "", "by ALIAS, purpose and concept tags"],
+  ])("%s %s says: %s", (tool, param, fact) => {
+    expect(param ? paramDescription(tool, param) : description(tool)).toContain(fact);
+  });
+
+  it("memory_list_recent.limit says it is a CEILING, and how far a page goes in long-entry rooms", () => {
     // Suggestion 3 of #104, which asked for the guidance even if nothing else
     // changed: an agent discovering the cliff in production is the failure.
+    // Said as the fact the reader needs, not as a number to ask for: with
+    // entries of about 2,000 characters a page ends after 5 to 10 of them, with
+    // the longest after 2, and short ones do fill a higher limit.
     const d = paramDescription("memory_list_recent", "limit");
     expect(d).toContain("A CEILING, not a promise");
     expect(d).toContain("bounded by size");
-    expect(d).toContain("ask for 5–10");
+    expect(d).toContain("usually ends the page at 10 entries or fewer, however high the limit");
   });
 
   it("memory_list_recent.domain warns that room entries are long enough to page", () => {
     const d = paramDescription("memory_list_recent", "domain");
     expect(d).toContain("Room entries are often long");
-    expect(d).toContain("expect to page");
+    expect(d).toContain("returns a cursor for the rest");
   });
 
   it("memory_list_recent.exclude_author carries the same not-usable warning", () => {
     const d = paramDescription("memory_list_recent", "exclude_author");
     expect(d).toContain("NOT USABLE FROM HERE YET");
-    expect(d).toContain("a guess like 'me' filters nothing, silently");
+    expect(d).toContain("a guess like 'me' silently filters nothing");
   });
 
   it("memory_feedback says how a room memory is rated, and who cannot rate it", () => {
@@ -164,8 +189,8 @@ describe("the advertised descriptions carry this release's truth claims", () => 
     // member is refused. Both halves are pinned, and the withdrawn sentence
     // must not come back.
     const d = description("memory_feedback");
-    expect(d).toContain("pass that room's address as domain");
-    expect(d).toContain("your own memories need no domain");
+    expect(d).toContain("rated with that room's address as domain");
+    expect(d).toContain("the user's own memories need no domain");
     expect(d).toContain("A read-only room member cannot rate");
     expect(d).not.toContain("silently does nothing");
     expect(d).not.toContain("takes no domain");
@@ -176,7 +201,7 @@ describe("the advertised descriptions carry this release's truth claims", () => 
     // deleted along with the false one. The ban on the false half is in the
     // withdrawn-claims block below.
     const d = description("memory_feedback");
-    expect(d).toContain("other memories out-rank it — nothing is erased");
+    expect(d).toContain("other memories out-rank it. Nothing is erased");
   });
 
   it("vault_list promises aliases only — the value is never returned", () => {
@@ -205,8 +230,8 @@ describe("the advertised descriptions carry this release's truth claims", () => 
     // that promises a scope line the answer may not contain is the same
     // over-promise one level up.
     const d = description("memory_join_room");
-    expect(d).toContain("memory_read");
-    expect(d).toMatch(/read.?only/);
+    expect(d).toContain("the `domain` value of the room");
+    expect(d).toContain("a read-only member cannot");
     expect(d).not.toMatch(/to read and write the shared room/);
     // Pin the SEMANTIC, not a phrase: an unreported scope must specifically
     // leave write access unknown. A loose /did not report/ would pass on any
@@ -225,7 +250,7 @@ describe("the advertised descriptions carry this release's truth claims", () => 
     expect(d).not.toMatch(/each with the address to pass as `domain` on memory_write \/ memory_read\./);
   });
 
-  it("memory_write.domain warns names are matched byte-for-byte and names the room-address escape hatch", () => {
+  it("memory_write.domain says names are matched byte-for-byte, and where a memory without one and a room's memory go", () => {
     // Bug hunt (pre-0.9.2): this is the ONE place a fork gets CREATED — the
     // write handler explains at length, 30 lines below, why it deliberately
     // does not normalise " engineering" into "engineering" (a second,
@@ -233,9 +258,10 @@ describe("the advertised descriptions carry this release's truth claims", () => 
     // rule — but this field, where the fork is actually opened, said nothing.
     const d = paramDescription("memory_write", "domain");
     expect(d).toContain("byte-for-byte");
-    expect(d).toContain("memory_stats");
-    expect(d).toContain("xroom:");
-    expect(d).toContain("memory_list_rooms");
+    expect(d).toContain("as the list of the user's domains shows it");
+    expect(d).toContain("A shared room is written to by its address (e.g. 'xroom:room_01ABC')");
+    // Held against the request builder, so the sentence follows the default.
+    expect(d).toContain(`A memory saved without one goes to '${writeRequestBody({ content: "x" }).domain}'`);
   });
 });
 
@@ -290,6 +316,12 @@ describe("withdrawn claims stay withdrawn on every advertised surface", () => {
     // Anthropic's directory policy 2.B rejects promises of features that are
     // not built. A surface says what exists; plans live in the CHANGELOG.
     [/\bis planned\b|coming soon/i, "a promise of an unbuilt feature"],
+    // "or with help from support" (memory_read, until 0.22.1): the owner of a
+    // memory deletes it, through the REST API (mnemoverse-core#1132).
+    [/help from support/i, "the claim that support deletes a memory"],
+    // "nothing is skipped" (memory_list_recent, until 0.22.1): replaced
+    // memories are left out when the account hides them.
+    [/nothing is skipped/i, "the claim that the feed skips nothing"],
     // A real person's name was the example in three tool texts; 0.14.1 fixed two
     // and missed the lowercase one in a parameter description. Any case.
     [/olya/i, "a personal name as an example"],
@@ -448,23 +480,23 @@ describe("no proactivity push on any advertised surface", () => {
  * "It fits right after acting on recalled memories" cut ratings in Claude Code
  * from 17/30 to 6/30; naming the moment and the ids brought them to 22/30
  * (pre-registered measurement, mnemoverse-workspace
- * channels/2026-09-29-claude-chatgpt/eval-neutral-wording-plan.md). These
- * sentences increased the rating signal. The feedback description now uses
- * neutral operation wording; the reduced prompting may lower rating frequency.
+ * channels/2026-09-29-claude-chatgpt/eval-neutral-wording-plan.md), as an
+ * order: "Use it after an answer that relied on ...". The tool's text now
+ * states that moment and those ids as facts. Measured again on 2026-12-26: no
+ * difference between the texts of 0.22.1 and these (mnemoverse-core#1162).
  */
 describe("feedback applicability and identifiers", () => {
-  it("memory_feedback explains the operation and rating inputs without prescribing a post-answer call", () => {
+  it("memory_feedback says when a rating applies and what it takes, without prescribing the call", () => {
     const text = description("memory_feedback");
-    expect(text).toContain("Rate memories returned by memory_read");
-    expect(text).toContain("memory_ids");
-    expect(text).toContain("-1 (unhelpful) to 1 (helpful)");
+    expect(text).toContain("It applies after an answer that relied on recalled memories or rejected them");
+    expect(text).toContain("`memory_ids` names those memories");
+    expect(text).toContain("from -1 (harmful or wrong) to 1 (helpful)");
     expect(text).not.toContain("Use it after an answer");
   });
 
-  it("memory_read ties its ids to memory_feedback after the answer", () => {
-    expect(description("memory_read")).toContain(
-      "after the answer, memory_feedback takes these ids to record which memories helped",
-    );
+  it("memory_read gives the ids that a rating names", () => {
+    expect(description("memory_read")).toContain("each with its id");
+    expect(paramDescription("memory_feedback", "memory_ids")).toContain("the `id:` line of each search result");
   });
 
   it("the instructions say what a rating records", () => {

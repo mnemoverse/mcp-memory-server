@@ -218,12 +218,12 @@ interface Wording {
 
 ### `serverNoun`
 
-Three tool descriptions name the server they run on: `memory_read`'s
-`top_k` parameter, `memory_feedback`'s `coactivation_edges` output field,
-and `vault_list`'s own description. The default is `"this server"`, what
-this package's stdio server has always said. Passing `"this connector"`
-substitutes the noun in exactly those three descriptions and nowhere else
-on `tools/list`; every other description is untouched.
+Two tool descriptions name the server they run on: `memory_feedback`'s
+`coactivation_edges` output field, and `vault_list`'s own description. The
+default is `"this server"`, what this package's stdio server has always said.
+Passing `"this connector"` substitutes the noun in exactly those two
+descriptions and nowhere else on `tools/list`; every other description is
+untouched.
 
 ### `auth`
 

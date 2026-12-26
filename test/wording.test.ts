@@ -1,5 +1,5 @@
 /**
- * `wording.serverNoun` (STEP4-2, owner 2026-09-24): what the three tool
+ * `wording.serverNoun` (STEP4-2, owner 2026-09-24): what the two tool
  * descriptions that name this deployment's own scope call it: "this server"
  * (the default, and what every stdio-harness golden in
  * test/descriptions.test.ts already pins) or "this connector", for a second
@@ -7,7 +7,7 @@
  *
  * This file proves two things test/descriptions.test.ts cannot, because that
  * file only ever boots the stdio server with default deps: that supplying
- * "this connector" changes EXACTLY the three known surfaces and no other
+ * "this connector" changes EXACTLY the two known surfaces and no other
  * description on tools/list, and that each changed surface differs from the
  * default ONLY by the noun, not by any other word around it.
  */
@@ -66,7 +66,6 @@ describe("wording.serverNoun", () => {
   it('defaults to "this server", byte-identical to every deps-less registration', async () => {
     const { tools, close } = await list({ apiFetch: neverCalled });
     const s = surfaces(tools);
-    expect(s.get("memory_read.input.top_k")).toContain("what this server asks for");
     expect(s.get("memory_feedback.output.coactivation_edges")).toContain(
       "This server does not send query_concepts",
     );
@@ -74,7 +73,7 @@ describe("wording.serverNoun", () => {
     await close();
   });
 
-  it('"this connector" changes exactly three surfaces on tools/list, each ONLY by the noun', async () => {
+  it('"this connector" changes exactly two surfaces on tools/list, each ONLY by the noun', async () => {
     const [def, connector] = await Promise.all([
       list({ apiFetch: neverCalled }),
       list({ apiFetch: neverCalled, wording: { serverNoun: "this connector" } }),
@@ -83,21 +82,17 @@ describe("wording.serverNoun", () => {
     const sb = surfaces(connector.tools);
 
     // Same set of surfaces both times: the noun never adds or removes a
-    // description, only edits the three that already named the server.
+    // description, only edits the two that already named the server.
     expect([...sb.keys()].sort()).toEqual([...sa.keys()].sort());
 
     const changed = [...sa.keys()].filter((k) => sa.get(k) !== sb.get(k)).sort();
     expect(changed).toEqual([
       "memory_feedback.output.coactivation_edges",
-      "memory_read.input.top_k",
       "vault_list",
     ]);
 
     // Swapping the noun back in the connector's text must reproduce the
     // default text EXACTLY: proof the edit touched only the noun.
-    expect(sb.get("memory_read.input.top_k")!.split("this connector").join("this server")).toBe(
-      sa.get("memory_read.input.top_k"),
-    );
     expect(
       sb
         .get("memory_feedback.output.coactivation_edges")!
@@ -119,7 +114,7 @@ describe("wording.serverNoun", () => {
     };
     const { tools, close } = await list(deps);
     const s = surfaces(tools);
-    expect(s.get("memory_read.input.top_k")).toContain("what this server asks for");
+    expect(s.get("vault_list")).toContain("no tool on this server returns it");
     await close();
   });
 });

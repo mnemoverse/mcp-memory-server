@@ -65,8 +65,7 @@ describe("what a model is shown", () => {
     expect(d).toContain("at most 200 characters");
     expect(d).toContain("matched exactly, case included");
     expect(d).toContain("Approximate");
-    expect(d).toContain("fewer than top_k, or none");
-    expect(d).toContain("memory_list_recent with concept");
+    expect(d).toContain("fewer than top_k, or none, even when entries carry it");
   });
 });
 
