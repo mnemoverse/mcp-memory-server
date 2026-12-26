@@ -86,6 +86,10 @@ const descriptions = () => allOf("description");
 /** Everything a model can read in tools/list. */
 const texts = () => [...allOf("title"), ...descriptions()];
 
+/** A tool's name, whatever its letter case; in words too: "memory read", "memoryRead". */
+const nameOf = (tool: string, words?: "in words too") =>
+  new RegExp(`\\b${words ? tool.replaceAll("_", "[_ -]?") : tool}\\b`, "i");
+
 /** Verbs a clause gives an order with. "Read-only" and "never the value" are neither. */
 const VERBS =
   "use|pass|call|omit|write|find|send|ask|pair|reuse|expect|page|put|rate|search|store|save|list|get|create|mint|join|read|drop|restrict|include|return|run|check|try|follow|remember|make|give|tell|show|answer|reply|add|set|avoid|prefer|do|don't|" +
@@ -128,11 +132,11 @@ describe("the tool texts only describe", () => {
   it("no text names a tool", () => {
     const names = served[0].tools.map((tool) => tool.name);
     for (const [place, text] of texts()) {
-      for (const name of names) expect(text, place).not.toMatch(new RegExp(`\\b${name}\\b`));
+      for (const name of names) expect(text, place).not.toMatch(nameOf(name));
     }
     // Nor in words, as in "the memory read tool". A title may: "Memory History" is its tool's own.
     for (const [place, text] of descriptions()) {
-      for (const name of names) expect(text, place).not.toMatch(new RegExp(`\\b${name.replaceAll("_", "[ -]")}\\b`, "i"));
+      for (const name of names) expect(text, place).not.toMatch(nameOf(name, "in words too"));
     }
   });
 
@@ -165,6 +169,15 @@ describe("the tool texts only describe", () => {
 });
 
 describe("the lists catch the sentences they replaced (control)", () => {
+  it.each([
+    "The ids come from memory_read.",
+    "The ids come from MEMORY_READ.",
+    "The ids come from the memory read tool.",
+    "The ids come from memoryRead.",
+  ])("a tool's name: %s", (text) => {
+    expect(text).toMatch(nameOf("memory_read", "in words too"));
+  });
+
   it.each([
     "Store a long-term memory that persists across sessions.",
     "Never store passwords, API keys, payment data, MFA codes, government IDs, or health records.",
