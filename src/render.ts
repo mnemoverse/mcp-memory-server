@@ -530,7 +530,9 @@ export function chainView(items: readonly (ReadItem | RecentItem)[]): ChainView 
   const entryOf = new Map<string, number>();
   // The exact ids this answer itself shows marked as outdated, from either
   // end of a link: an entry that carries `superseded_by`, and every id an
-  // entry lists in `supersedes`. A feed page is assembled from several
+  // entry lists in `supersedes`; and the memory that superseded an entry, when
+  // that entry's `current` is another one: it was superseded in turn, whether
+  // or not it is on the page. A feed page is assembled from several
   // requests, so a correction written between two of them can leave an
   // earlier entry's `current` naming a memory that a later entry shows
   // superseded, or that a later entry (the correction) says it superseded;
@@ -542,8 +544,11 @@ export function chainView(items: readonly (ReadItem | RecentItem)[]): ChainView 
   items.forEach((it, i) => {
     const id = wireId(it?.atom_id);
     if (id !== undefined && !entryOf.has(id)) entryOf.set(id, i + 1);
-    if (id !== undefined && wireId(it?.superseded_by) !== undefined) outdated.add(id);
+    const by = wireId(it?.superseded_by);
+    if (id !== undefined && by !== undefined) outdated.add(id);
     for (const earlier of wireIds(it?.supersedes)) outdated.add(earlier);
+    const named = usableCurrent(it);
+    if (by !== undefined && named !== undefined && named.id !== by) outdated.add(by);
   });
   // Where each memory's text stands so far: the entry that printed it as a
   // memory in force, and the entry that printed it as its own text.
@@ -594,22 +599,23 @@ function ownText(item: ReadItem | RecentItem, view: ChainView, k: number): strin
 }
 
 /**
- * When an entry took effect, as one value: its event date (occurred_at) when
- * it has one, otherwise when it was saved (created_at), printed like the
- * entry's own dates (an event date at midnight UTC as a date). Undefined for
- * an entry with neither.
+ * When an entry took effect in this memory: when it was saved (created_at),
+ * printed like the entry's own saved date. Undefined for an entry without one.
+ *
+ * Never its event date (occurred_at). That is when the remembered thing
+ * happened, and a correction of it was not true in between: "met Ada on the
+ * 4th", saved on 1 December and corrected on the 20th to the 6th, was in force
+ * from 1 to 20 December, not from the 4th to the 6th. Event dates stand beside
+ * the text, labelled "happened" (entryDates). memory_history tells the same
+ * times.
  */
 function inForceSince(
-  item: { created_at?: string; occurred_at?: string } | undefined,
+  item: { created_at?: string } | undefined,
 ): { ms: number; text: string } | undefined {
-  const tag = (value?: string): string => formatDateTag(value).replace(/^ · /, "");
-  const occurred = parseAsUtc(item?.occurred_at);
-  if (occurred !== null) {
-    const text = tag(item?.occurred_at);
-    return { ms: occurred, text: occurred % 86_400_000 === 0 ? text.slice(0, 10) : text };
-  }
   const created = parseAsUtc(item?.created_at);
-  return created === null ? undefined : { ms: created, text: tag(item?.created_at) };
+  return created === null
+    ? undefined
+    : { ms: created, text: formatDateTag(item?.created_at).replace(/^ · /, "") };
 }
 
 /**
@@ -619,7 +625,8 @@ function inForceSince(
  * "wrong" (mnemoverse-benchmarks#154). `until` is how the period ended: the
  * current version's date, or a phrase when that date is not in the answer.
  * The start is left out when the entry has no date; both dates are left out
- * when the start is later than the end, as for an event recorded backdated.
+ * when they print alike, as for a correction within the same minute (an
+ * import), and when the start is later than the end.
  */
 function inForce(
   item: ReadItem | RecentItem,
@@ -627,7 +634,7 @@ function inForce(
 ): string {
   const from = inForceSince(item);
   const end = until.date;
-  if (from !== undefined && end !== undefined && from.ms > end.ms) {
+  if (from !== undefined && end !== undefined && (from.ms > end.ms || from.text === end.text)) {
     return `this entry was in force until ${until.otherwise}`;
   }
   return (
@@ -698,8 +705,12 @@ function chainedEntry(
   const mark = `${link}; ${period}: ${own}`;
   if (at !== undefined) return prefix + mark + idLine + supersedesLine;
   const dates = entryDates(rev);
+  // A tag here says that the memory in force lies elsewhere, so the default
+  // domain is named too: on this line no tag means "the same domain", not
+  // "general", as it does on an entry's own (formatDomainTag).
+  const elsewhere = rev.domain !== undefined && rev.domain !== item?.domain;
   const tags =
-    (rev.domain !== undefined && rev.domain !== item?.domain ? formatDomainTag(rev.domain) : "") +
+    (!elsewhere ? "" : rev.domain === "general" ? ' @"general"' : formatDomainTag(rev.domain)) +
     formatAuthorTag(rev.provenance) +
     (dates ? ` · ${dates}` : "");
   return `${prefix}Current version (id: ${current})${tags}: ${rev.content}\n   ${mark}${idLine}${supersedesLine}`;

@@ -129,6 +129,11 @@ describe("an entry marked as outdated, on its own", () => {
       0,
     ).split("\n")[0];
     expect(other).toContain(`Current version (id: ${C}) @"ops:archive" [by "claude-code"]`);
+    // "general" too: here no tag means "the same domain as the outdated entry".
+    const moved = formatReadItem({ ...OUTDATED, current: { ...CURRENT, domain: "general" } }, 0).split("\n")[0];
+    expect(moved).toContain(`Current version (id: ${C}) @"general" [by "claude-code"]`);
+    const general = { ...OUTDATED, domain: "general", current: { ...CURRENT, domain: "general" } };
+    expect(formatReadItem(general, 0).split("\n")[0]).not.toContain("@");
   });
 
   it("after several corrections names both the next revision and the one in force", () => {
@@ -150,8 +155,8 @@ describe("an entry marked as outdated, on its own", () => {
 
 describe("the time an outdated entry was in force (0.24.0)", () => {
   // A reader asked about the past takes "marked as outdated" for "wrong"
-  // (mnemoverse-benchmarks#154), so the entry says when it was in force. A
-  // date is occurred_at when present, else created_at, for both ends.
+  // (mnemoverse-benchmarks#154), so the entry says when it was in force: from
+  // when it was saved until the current version was, as memory_history does.
   const { current: _none, ...plain } = OUTDATED;
   const mark = (item: ReadItem) =>
     formatReadItem(item, 0).split("\n").find((l) => l.includes("superseded by"))!.trim();
@@ -163,13 +168,31 @@ describe("the time an outdated entry was in force (0.24.0)", () => {
     );
   });
 
-  it("an event date takes the place of the saved date, at both ends", () => {
+  it("event dates never make the period: they say when the thing happened", () => {
     const item: ReadItem = {
       ...OUTDATED,
       occurred_at: "2026-01-05T00:00:00Z",
       current: { ...CURRENT, occurred_at: "2026-06-01T08:30:00Z" },
     };
-    expect(mark(item)).toContain("this entry was in force from 2026-01-05 until 2026-06-01 08:30Z:");
+    expect(mark(item)).toBe(
+      `superseded by ${C}, the current version above; this entry was in force from 2026-02-11 09:00Z until 2026-06-18 04:15Z: ` +
+        `${OLD_TEXT} ("reindex") @"ops" · happened 2026-01-05 · saved 2026-02-11 09:00Z`,
+    );
+    expect(formatReadItem(item, 0)).toContain("happened 2026-06-01 08:30Z · saved 2026-06-18 04:15Z");
+    // The same without a current version in the answer, and after several corrections.
+    expect(mark({ ...plain, occurred_at: "2026-01-05T00:00:00Z" })).toContain("in force from 2026-02-11 09:00Z until that one was saved");
+    expect(mark({ ...item, superseded_by: B })).toContain(`in force from 2026-02-11 09:00Z until ${B} superseded it:`);
+  });
+
+  it("two saves within one minute print no dates, not an empty period", () => {
+    const item: ReadItem = { ...OUTDATED, created_at: "2026-06-18T04:15:02Z", current: { ...CURRENT, created_at: "2026-06-18T04:15:48Z" } };
+    expect(mark(item)).toContain(
+      `superseded by ${C}, the current version above; this entry was in force until the current version superseded it: ${OLD_TEXT}`,
+    );
+    // One minute further there is a period.
+    expect(mark({ ...item, current: { ...CURRENT, created_at: "2026-06-18T04:16:00Z" } })).toContain(
+      "in force from 2026-06-18 04:15Z until 2026-06-18 04:16Z:",
+    );
   });
 
   it("a chain of three or more: until the next entry superseded it", () => {
@@ -203,8 +226,8 @@ describe("the time an outdated entry was in force (0.24.0)", () => {
     );
   });
 
-  it("a start later than the end (an event recorded backdated) prints no dates", () => {
-    const item: ReadItem = { ...OUTDATED, current: { ...CURRENT, occurred_at: "2026-01-01T00:00:00Z" } };
+  it("a start later than the end prints no dates", () => {
+    const item: ReadItem = { ...OUTDATED, current: { ...CURRENT, created_at: "2026-01-01T00:00:00Z" } };
     const line = mark(item);
     expect(line).toContain(
       `superseded by ${C}, the current version above; this entry was in force until the current version superseded it: ${OLD_TEXT}`,
@@ -427,6 +450,36 @@ describe("identity is the exact id, and nothing points down", () => {
       expect(data.superseded_by).toBe(C);
     },
   );
+
+  it.each<[string, boolean]>([
+    ["listed before the entry that knows better", true],
+    ["listed after it", false],
+  ])("one answer never names two current versions of one chain (%s)", (_label, first) => {
+    // Two outdated entries, both superseded by C, from two requests of one
+    // page; D superseded C between them, and neither C nor D is on the page.
+    // The later answer (current D next to superseded_by C) says that C is
+    // outdated, so the earlier one does not call C current.
+    const late: ReadItem = {
+      atom_id: B,
+      content: "The reindex job starts at 23:50 UTC.",
+      domain: "ops",
+      created_at: "2026-03-01T10:00:00Z",
+      superseded_by: C,
+      current: { id: D, content: LATEST_TEXT, domain: "ops", created_at: "2026-06-19T04:30:00Z" },
+    };
+    const items = first ? [OUTDATED, late] : [late, OUTDATED];
+    const view = chainView(items);
+    const k = items.indexOf(OUTDATED);
+    const text = items.map((it, i) => formatReadItem(it, i, view)).join("\n\n");
+    expect(text).not.toContain(`Current version (id: ${C})`);
+    expect(count(text, "Current version (id: ")).toBe(1);
+    expect(text).toContain(`Current version (id: ${D})`);
+    expect(formatReadItem(OUTDATED, k, view)).toContain(
+      `   superseded by ${C}: this entry was in force from 2026-02-11 09:00Z until that one was saved`,
+    );
+    expect(structuredChainItem(OUTDATED, k, view)).not.toHaveProperty("current");
+    expect(structuredChainItem(late, items.indexOf(late), view).current?.memory_id).toBe(D);
+  });
 
   it("an entry number is printed only for an EARLIER entry", () => {
     const items: ReadItem[] = [

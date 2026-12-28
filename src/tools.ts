@@ -419,7 +419,8 @@ const SUPERSEDES_MAX_ITEMS = 32;
 
 /** One revision as `GET /memory/atoms/{id}/chain` sends it (core:
  *  ChainRevisionSchema). `supersedes` and `superseded_by` are omitted when
- *  empty; there is no provenance and no event date on it. */
+ *  empty. Core also sends the event date (`occurred_at`) and the author's agent
+ *  and client; this tool does not print them yet, so they are not listed. */
 interface ChainRevision {
   id?: string;
   content?: string;

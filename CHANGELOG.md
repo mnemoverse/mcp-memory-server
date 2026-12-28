@@ -56,7 +56,7 @@ git history and the GitHub releases are the record.
 
 ## [Unreleased]
 
-## [0.24.0] — 2026-12-26
+## [0.24.0] — 2026-12-29
 
 Minor: `memory_list_recent` gains one optional parameter (`include_history`).
 The structured item of `memory_read` and `memory_list_recent` gains two
@@ -112,6 +112,10 @@ the new fields.
   per outdated item). On an outdated item with `current`, `superseded_by` and
   `current` come first in the object, so a client that shows the model the
   serialised object shows the memory in force before the outdated text.
+  An outdated entry whose memory in force is not in the answer brings that
+  text with it, so a read of long entries that are nearly all outdated reaches
+  its limit of 96,000 characters sooner and says that it was cut;
+  `structuredContent` keeps every entry.
 - **`memory_list_recent` takes `include_history`.** Optional boolean: also list
   entries that a later write superseded, each marked `superseded by <id>`.
   Without it the feed still lists them while the account does not hide
@@ -132,11 +136,12 @@ the new fields.
 A memory service that does not send `current` (one from before it, or one
 that has not turned it on, or a request whose own filters leave the memory in
 force out) gets the entry as before, with the new mark under its id:
-`superseded by <id>: this entry was in force from <its date> until that one was
-saved`. So does an entry whose
+`superseded by <id>: this entry was in force from <its saved date> until that
+one was saved`. So does an entry whose
 `current` names a memory that the same answer shows marked as outdated, as an
 entry that carries `superseded_by` or as an id another entry lists in
-`supersedes`: a `memory_list_recent` page is put together from several
+`supersedes`, or as the memory that superseded an entry whose own `current` is
+a later one: a `memory_list_recent` page is put together from several
 requests, and a correction saved between two of them would otherwise leave one
 entry calling current what a later entry shows superseded. Its structured item
 then carries no `current`, and no other memory is put in its place.
@@ -153,22 +158,25 @@ then carries no `current`, and no other memory is put in its place.
 - **An outdated entry says when it was in force, not that it is outdated.**
   A strong reader asked about the past took "this entry is marked as
   outdated" for "this entry is wrong" and discarded the answer for its period
-  (mnemoverse-benchmarks#154). The mark now gives the period. An entry's date
-  is its event date (`occurred_at`) when it has one, otherwise the time it was
-  saved, for both ends:
+  (mnemoverse-benchmarks#154). The mark now gives the period: from when the
+  entry was saved until the current version was, as `memory_history` tells it.
+  An event date (`occurred_at`) says when the remembered thing happened, not
+  how long an entry stood, so it stays where it was, after the text as
+  `happened <date>`:
   - superseded directly by the current version: `superseded by <id>, the
-    current version above; this entry was in force from <its date> until
-    <current version's date>: <text>`;
+    current version above; this entry was in force from <its saved date> until
+    <current version's saved date>: <text>`;
   - after several corrections, where the next entry's date is not in the
-    answer: `… this entry was in force from <its date> until <next id>
+    answer: `… this entry was in force from <its saved date> until <next id>
     superseded it: <text>`;
   - with no current version in the answer (a service without `current`, its
     switch off, or a filter): `superseded by <id>: this entry was in force
-    from <its date> until that one was saved`.
+    from <its saved date> until that one was saved`.
 
-  An entry without a date leaves out `from <its date>`. When its date is later
-  than the current version's, as for an event recorded backdated, no date is
-  printed: `this entry was in force until the current version superseded it`.
+  An entry without a saved date leaves out `from <its saved date>`. When both
+  dates print alike, as for a correction within the same minute, or the entry's
+  is the later one, no date is printed: `this entry was in force until the
+  current version superseded it`.
   No mark says that an entry is wrong. The tool and field descriptions keep
   the word "outdated" for the label, as 0.23.1 wrote them.
 - **The texts this release adds only describe**, as 0.23.1 made every other
