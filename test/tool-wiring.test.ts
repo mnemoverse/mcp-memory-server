@@ -168,11 +168,13 @@ describe("every advertised parameter reaches the wire, carrying its own value", 
 
 describe("memory_list_recent", () => {
   it("advertises exactly the filters the feed supports", async () => {
+    // 0.24.0 adds include_history: core has accepted it on the feed since D2.
     expect((await advertisedParams("memory_list_recent")).sort()).toEqual([
       "concept",
       "cursor",
       "domain",
       "exclude_author",
+      "include_history",
       "limit",
       "since",
       "time_basis",
